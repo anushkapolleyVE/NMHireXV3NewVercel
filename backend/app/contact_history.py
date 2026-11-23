@@ -148,14 +148,7 @@ def lookup_candidate_contact_info(db: Session, phones: list[str]) -> list[dict]:
         candidates = find_candidates_by_phone(db, raw_phone_str)
 
         if not candidates:
-            # Record in history as NOT_FOUND
-            record_phone_history(
-                db=db,
-                phone_input=raw_phone_str,
-                candidate_name=None,
-                status="NOT_FOUND",
-                is_reset=False,
-            )
+            # Candidate is not in database: do not save to history
             results.append({
                 "phone": raw_phone_str,
                 "clean_phone": parsed["clean"],
@@ -314,13 +307,7 @@ def reset_phones_contact_history(
 
             if not candidates:
                 not_found_count += 1
-                record_phone_history(
-                    db=db,
-                    phone_input=raw_phone_str,
-                    candidate_name=None,
-                    status="NOT_FOUND",
-                    is_reset=False,
-                )
+                # Candidate is not in database: do not save to history
                 results.append({
                     "phone": raw_phone_str,
                     "clean_phone": parsed["clean"],
@@ -484,10 +471,85 @@ def get_phone_suggestions(db: Session, query_str: str, limit: int = 12) -> list[
     return suggestions[:limit]
 
 
-def get_saved_phone_history(db: Session, limit: int = 50) -> list[dict]:
-    """Return all saved search history items ordered by most recently updated."""
+def sync_outreached_candidates_to_history(db: Session) -> int:
+    """Ensure all candidates who have been outreached or have contacted status are in reset_phone_history."""
+    synced_count = 0
+    try:
+        # Find candidates who have candidate_contacts logs OR contacted recruitment status
+        outreach_stmt = (
+            select(Candidate.phone, Candidate.name)
+            .join(JobCandidate, JobCandidate.candidate_id == Candidate.id)
+            .outerjoin(CandidateContact, CandidateContact.job_candidate_id == JobCandidate.id)
+            .where(
+                or_(
+                    CandidateContact.id.isnot(None),
+                    JobCandidate.recruitment_status.in_(["CONTACTED", "INTERESTED", "NOT_INTERESTED", "SCHEDULED", "RESCHEDULED"])
+                )
+            )
+            .distinct()
+        )
+        candidates_outreached = db.execute(outreach_stmt).all()
+        for row in candidates_outreached:
+            raw_phone, cand_name = row[0], row[1]
+            if not raw_phone:
+                continue
+            parsed = normalize_phone_input(raw_phone)
+            canonical = parsed["canonical"]
+            if not canonical:
+                continue
+
+            existing = db.scalars(
+                select(ResetPhoneHistory).where(
+                    (ResetPhoneHistory.phone == canonical) |
+                    (ResetPhoneHistory.raw_phone == raw_phone) |
+                    (ResetPhoneHistory.phone == parsed["last10"])
+                )
+            ).first()
+
+            if not existing:
+                new_entry = ResetPhoneHistory(
+                    phone=canonical,
+                    raw_phone=raw_phone,
+                    candidate_name=cand_name,
+                    last_status="OUTREACHED",
+                    reset_count=0,
+                    created_at=ist_now(),
+                    updated_at=ist_now(),
+                )
+                db.add(new_entry)
+                synced_count += 1
+            elif existing.last_status in ("ENTERED", "FOUND", None):
+                existing.last_status = "OUTREACHED"
+                if cand_name and not existing.candidate_name:
+                    existing.candidate_name = cand_name
+                existing.updated_at = ist_now()
+
+        if synced_count > 0:
+            db.commit()
+    except Exception as exc:
+        db.rollback()
+        print(f"[ContactHistory] Outreach sync warning: {exc}")
+    return synced_count
+
+
+def get_saved_phone_history(db: Session, limit: int = 100) -> list[dict]:
+    """Return all saved search history items ordered by most recently updated.
+    
+    Automatically syncs any candidate who has received outreach or has CONTACTED status.
+    Purges and excludes any NOT_FOUND records so non-existent candidates never appear.
+    """
+    sync_outreached_candidates_to_history(db)
+
+    # Purge any stale NOT_FOUND records from reset_phone_history
+    try:
+        db.query(ResetPhoneHistory).filter(ResetPhoneHistory.last_status == "NOT_FOUND").delete(synchronize_session=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+
     records = db.scalars(
         select(ResetPhoneHistory)
+        .where(ResetPhoneHistory.last_status != "NOT_FOUND")
         .order_by(ResetPhoneHistory.updated_at.desc())
         .limit(limit)
     ).all()
@@ -566,12 +628,8 @@ def delete_candidates_by_phone(db: Session, target_phones: list[str]) -> dict:
         candidates = find_candidates_by_phone(db, raw_phone_str)
 
         if not candidates:
-            record_phone_history(
-                db=db,
-                phone_input=raw_phone_str,
-                candidate_name=None,
-                status="NOT_FOUND",
-            )
+            # Delete from reset_phone_history as well so non-existent numbers don't show
+            delete_saved_phone_history(db, raw_phone_str)
             results.append({
                 "phone": raw_phone_str,
                 "found": False,
@@ -582,6 +640,7 @@ def delete_candidates_by_phone(db: Session, target_phones: list[str]) -> dict:
         for cand in candidates:
             cand_name = cand.name
             cand_id = cand.id
+            cand_phone = cand.phone
 
             # 1. Delete associated candidate_contacts
             jcs = db.scalars(select(JobCandidate).where(JobCandidate.candidate_id == cand_id)).all()
@@ -594,13 +653,10 @@ def delete_candidates_by_phone(db: Session, target_phones: list[str]) -> dict:
             db.delete(cand)
             total_deleted += 1
 
-            # 3. Update history to NOT_FOUND
-            record_phone_history(
-                db=db,
-                phone_input=raw_phone_str,
-                candidate_name=cand_name,
-                status="NOT_FOUND",
-            )
+            # 3. Purge from saved phone history table so it doesn't linger in Saved Phone History
+            delete_saved_phone_history(db, raw_phone_str)
+            if cand_phone and cand_phone != raw_phone_str:
+                delete_saved_phone_history(db, cand_phone)
 
             results.append({
                 "phone": raw_phone_str,

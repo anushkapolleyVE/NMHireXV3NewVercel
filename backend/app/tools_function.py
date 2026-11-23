@@ -41,6 +41,23 @@ def _to_naive_ist(dt: datetime) -> datetime:
     return dt
 
 
+def _record_outreach_history(db: Session, phone: str, candidate_name: str | None = None):
+    """Safely record or update candidate outreach event in reset_phone_history table."""
+    if not phone:
+        return
+    try:
+        from .contact_history import record_phone_history
+        record_phone_history(
+            db=db,
+            phone_input=str(phone).strip(),
+            candidate_name=candidate_name,
+            status="OUTREACHED",
+            is_reset=False,
+        )
+    except Exception as exc:
+        print(f"[OutreachHistory] Warning: Could not record outreach history for {phone}: {exc}")
+
+
 # ============================================================
 # QUERY & DASHBOARD FUNCTIONS
 # ============================================================
@@ -623,6 +640,7 @@ def _send_whatsapp_to_candidate(
                 "CONTACTED"
             )
         db.commit()
+        _record_outreach_history(db, phone=candidate.phone if candidate else "", candidate_name=candidate.name if candidate else None)
 
         print(
             "WhatsApp message saved to "
@@ -2346,6 +2364,7 @@ def send_naukri_outreach_array(
             job_candidate.recruitment_status = "CONTACTED"
 
         db.commit()
+        _record_outreach_history(db, phone=clean_phone or (candidate.phone if candidate else ""), candidate_name=name)
 
         results.append({
             "no": serial_no,
@@ -2586,6 +2605,7 @@ def send_pending_outreach_candidates(
         db.add(contact)
         jc.recruitment_status = "CONTACTED"
         db.commit()
+        _record_outreach_history(db, phone=clean_phone or (cand.phone if cand else ""), candidate_name=name)
 
         results.append({
             "job_candidate_id": str(jc.id),
