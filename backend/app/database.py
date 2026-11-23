@@ -4,6 +4,12 @@ from collections.abc import Generator
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.dialects.postgresql import JSONB
+
+@compiles(JSONB, "sqlite")
+def _compile_jsonb_sqlite(type_, compiler, **kw):
+    return "JSON"
 
 from .config import settings
 
@@ -13,17 +19,25 @@ from .config import settings
 # ------------------------------------------------------------
 # The current NM-HireX project uses PostgreSQL/Neon in production.
 # psycopg2-binary is already part of the project's dependencies.
+# Falls back to local SQLite if DATABASE_URL is unset.
 # ------------------------------------------------------------
 
-# Ensure postgres:// URL scheme is compatible with SQLAlchemy
-raw_db_url = settings.DATABASE_URL
-if raw_db_url.startswith("postgres://"):
+raw_db_url = (settings.DATABASE_URL or "").strip()
+if not raw_db_url:
+    raw_db_url = "sqlite:///./nmhirex_local.db"
+elif raw_db_url.startswith("postgres://"):
     raw_db_url = raw_db_url.replace("postgres://", "postgresql://", 1)
 
-engine = create_engine(
-    raw_db_url,
-    pool_pre_ping=True,
-)
+if raw_db_url.startswith("sqlite"):
+    engine = create_engine(
+        raw_db_url,
+        connect_args={"check_same_thread": False},
+    )
+else:
+    engine = create_engine(
+        raw_db_url,
+        pool_pre_ping=True,
+    )
 
 # ------------------------------------------------------------
 # SESSION FACTORY

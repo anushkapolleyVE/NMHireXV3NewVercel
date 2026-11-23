@@ -1556,3 +1556,157 @@ def api_post_gateway_add_candidate(
     except Exception as exc:
         db.rollback()
         _handle_gateway_exception(exc)
+
+
+# ============================================================
+# CONTACT HISTORY MANAGER ENDPOINTS
+# ============================================================
+from .contact_history import (
+    lookup_candidate_contact_info,
+    reset_phones_contact_history,
+    delete_candidates_by_phone,
+    get_phone_suggestions,
+    get_saved_phone_history,
+    delete_saved_phone_history,
+    clear_all_saved_phone_history,
+)
+
+
+class PhoneLookupRequest(BaseModel):
+    """Payload schema for candidate contact info and status lookup by phone numbers."""
+    phones: list[str] = Field(description="Array of phone numbers to look up in the candidate database.")
+
+
+class PhoneResetRequest(BaseModel):
+    """Payload schema for resetting outreach contact history and status for phone numbers."""
+    phones: list[str] = Field(default=[], description="Array of phone numbers to reset.")
+    clear_all: bool = Field(default=False, description="If True, resets outreach contact history across all candidates.")
+
+
+class CandidateDeleteRequest(BaseModel):
+    """Payload schema for permanently deleting candidate master records from database."""
+    phones: list[str] = Field(description="Array of phone numbers whose candidate records should be deleted.")
+
+
+
+@router.get("/contact-history/suggestions")
+def api_contact_history_suggestions(
+    q: str = Query(..., min_length=1, description="Phone digits or name prefix for autocomplete suggestions."),
+    limit: int = Query(12, ge=1, le=50, description="Max suggestions to return."),
+    db: Session = Depends(get_db),
+):
+    """Retrieve fast autocomplete suggestions for entered digits or candidate names.
+
+    Searches across both previously entered search history and existing candidate master profiles.
+    """
+    suggestions = get_phone_suggestions(db=db, query_str=q, limit=limit)
+    return {
+        "success": True,
+        "suggestions": suggestions,
+    }
+
+
+@router.post("/contact-history/lookup")
+def api_contact_history_lookup(
+    req: PhoneLookupRequest,
+    db: Session = Depends(get_db),
+):
+    """Look up candidate profile, recruitment status, and contact history count for phone numbers.
+
+    If a number is not found, returns a clear 'found: false' message and saves it to history.
+    """
+    if not req.phones:
+        return {"success": True, "data": []}
+
+    results = lookup_candidate_contact_info(db=db, phones=req.phones)
+    return {
+        "success": True,
+        "data": results,
+    }
+
+
+@router.post("/contact-history/reset")
+def api_contact_history_reset(
+    req: PhoneResetRequest,
+    db: Session = Depends(get_db),
+):
+    """Reset contact history and restore JobCandidate recruitment status to 'NEW'.
+
+    - Deletes associated CandidateContact audit records.
+    - Resets JobCandidate status to 'NEW' and clears reminder/reschedule tokens.
+    - If a number is not found in candidate records, reports a clear NOT_FOUND status.
+    - Persists phone interaction in reset_phone_history.
+    """
+    try:
+        res = reset_phones_contact_history(
+            db=db,
+            target_phones=req.phones,
+            clear_all=req.clear_all,
+        )
+        return res
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to reset contact history: {str(exc)}")
+
+
+@router.post("/contact-history/delete-candidate")
+def api_contact_history_delete_candidate(
+    req: CandidateDeleteRequest,
+    db: Session = Depends(get_db),
+):
+    """Permanently delete candidate records from the database for the given phone numbers.
+
+    Subsequent searches or lookups for these numbers will report 'Candidate Not Found'.
+    """
+    if not req.phones:
+        raise HTTPException(status_code=400, detail="No phone numbers provided.")
+    try:
+        res = delete_candidates_by_phone(db=db, target_phones=req.phones)
+        return res
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to delete candidate: {str(exc)}")
+
+
+
+@router.get("/contact-history/history")
+def api_contact_history_list(
+    limit: int = Query(50, ge=1, le=200, description="Max history records to return."),
+    db: Session = Depends(get_db),
+):
+    """Retrieve saved phone number history sorted by most recently updated."""
+    history_items = get_saved_phone_history(db=db, limit=limit)
+    return {
+        "success": True,
+        "history": history_items,
+    }
+
+
+@router.delete("/contact-history/history/{identifier}")
+def api_contact_history_delete(
+    identifier: str,
+    db: Session = Depends(get_db),
+):
+    """Remove a phone number from saved search history by UUID or phone number."""
+    deleted = delete_saved_phone_history(db=db, identifier=identifier)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Phone number record not found in search history")
+
+    return {
+        "success": True,
+        "message": f"Phone number '{identifier}' removed from saved history.",
+    }
+
+
+@router.delete("/contact-history/history")
+def api_contact_history_clear_all(
+    db: Session = Depends(get_db),
+):
+    """Clear all saved phone search history from the database."""
+    count = clear_all_saved_phone_history(db=db)
+    return {
+        "success": True,
+        "deleted_count": count,
+        "message": f"Successfully cleared {count} search history record(s).",
+    }
+

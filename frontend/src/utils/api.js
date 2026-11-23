@@ -373,3 +373,119 @@ export const gatewayGetJoinedInterviews = async (filters = {}) => {
 
   return response.json();
 };
+
+
+// --------------------------------------------------
+// CONTACT HISTORY MANAGER
+// --------------------------------------------------
+
+export const getContactHistorySuggestions = async (q, limit = 12) => {
+  if (!q) return [];
+  const params = new URLSearchParams({ q, limit: String(limit) });
+  const response = await fetch(`${API_BASE_URL}/contact-history/suggestions?${params}`, {
+    method: "GET",
+    headers: getHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, "Failed to fetch suggestions."));
+  }
+
+  const data = await response.json();
+  return data.suggestions || [];
+};
+
+export const lookupCandidateContactInfo = async (phones) => {
+  const response = await fetch(`${API_BASE_URL}/contact-history/lookup`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({ phones }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, "Failed to look up candidate contact info."));
+  }
+
+  const data = await response.json();
+  return data.data || [];
+};
+
+export const resetCandidateContactHistory = async (phones = [], clearAll = false) => {
+  const response = await fetch(`${API_BASE_URL}/contact-history/reset`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({ phones, clear_all: clearAll }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, "Failed to reset contact history."));
+  }
+
+  return response.json();
+};
+
+export const deleteCandidateByPhone = async (phones) => {
+  const phoneList = Array.isArray(phones) ? phones : [phones];
+  const response = await fetch(`${API_BASE_URL}/contact-history/delete-candidate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(),
+    },
+    body: JSON.stringify({ phones: phoneList }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, "Failed to delete candidate from database."));
+  }
+
+  return response.json();
+};
+
+export const getSavedContactHistory = async (limit = 50) => {
+  const params = new URLSearchParams({ limit: String(limit) });
+  const response = await fetch(`${API_BASE_URL}/contact-history/history?${params}`, {
+    method: "GET",
+    headers: getHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, "Failed to fetch search history."));
+  }
+
+  const data = await response.json();
+  return data.history || [];
+};
+
+export const deleteSavedContactHistory = async (identifier) => {
+  const response = await fetch(`${API_BASE_URL}/contact-history/history/${encodeURIComponent(identifier)}`, {
+    method: "DELETE",
+    headers: getHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, "Failed to delete item from search history."));
+  }
+
+  return response.json();
+};
+
+export const clearAllSavedContactHistory = async () => {
+  const response = await fetch(`${API_BASE_URL}/contact-history/history`, {
+    method: "DELETE",
+    headers: getHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, "Failed to clear search history."));
+  }
+
+  return response.json();
+};
+

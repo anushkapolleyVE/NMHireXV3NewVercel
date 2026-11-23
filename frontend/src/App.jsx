@@ -3,7 +3,6 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 
 import Candidates from './pages/Candidates';
-import JobDescriptions from './pages/JobDescriptions';
 import Outreach from './pages/Outreach';
 import OutreachSend from './pages/OutreachSend';
 import PendingOutreach from './pages/PendingOutreach';
@@ -12,6 +11,7 @@ import ScheduleInterview from './pages/ScheduleInterview';
 import TopCandidates from './pages/TopCandidates';
 import Reschedule from './pages/Reschedule';
 import WhatsAppGateway from './pages/WhatsAppGateway';
+import ContactHistoryManager from './pages/ContactHistoryManager';
 
 function App() {
   return (
@@ -31,6 +31,9 @@ function App() {
       <Route path="/reschedule/:token" element={<Reschedule />} />
       <Route path="/requisitions/:vereq/matches" element={<TopCandidates />} />
       <Route path="/whatsapp-gateway" element={<WhatsAppGateway />} />
+      <Route path="/contact-history" element={<ContactHistoryManager />} />
+      <Route path="/contact-history-manager" element={<ContactHistoryManager />} />
+      <Route path="/reset-number" element={<ContactHistoryManager />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

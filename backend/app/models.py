@@ -403,6 +403,53 @@ class CandidateContact(Base):
 
 
 # ============================================================
+# 6. RESET_PHONE_HISTORY (Persistent History for Contact History Manager)
+# ============================================================
+class ResetPhoneHistory(Base):
+    """Tracks search, lookup, and reset history for candidate phone numbers.
+
+    Provides persistent storage of previously entered phone numbers in the Contact History
+    Manager page, enabling autocomplete suggestions, recent search lists, and removal of
+    saved search history records.
+    """
+    __tablename__ = "reset_phone_history"
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4,
+        doc="Primary key UUID for this history entry."
+    )
+    phone: Mapped[str] = mapped_column(
+        String(50), unique=True, index=True, nullable=False,
+        doc="Normalized or standard phone number."
+    )
+    raw_phone: Mapped[str | None] = mapped_column(
+        String(50), nullable=True,
+        doc="Original phone string entered by user."
+    )
+    candidate_name: Mapped[str | None] = mapped_column(
+        String(255), nullable=True,
+        doc="Cached candidate name associated with this phone number."
+    )
+    last_status: Mapped[str | None] = mapped_column(
+        String(50), nullable=True,
+        doc="Last operation status ('FOUND', 'NOT_FOUND', 'RESET_SUCCESS')."
+    )
+    reset_count: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False,
+        doc="Total number of times contact history was reset for this number."
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False), default=ist_now,
+        doc="Timestamp when number was first entered (IST)."
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False), default=ist_now, onupdate=ist_now,
+        doc="Timestamp when number was last searched or reset (IST)."
+    )
+
+
+
+# ============================================================
 # LEGACY COMPATIBILITY STUBS (NOT registered as DB tables)
 # These classes do NOT inherit from Base and are NOT created in PostgreSQL.
 # Provided to prevent import errors in any older scripts.

@@ -20,6 +20,7 @@ export default function Header({ showNav = true }) {
     { name: 'Pending Outreach', path: '/outreach/pending' },
     { name: 'Outreach Responses', path: '/outreach' },
     { name: 'Candidates', path: '/candidates' },
+    { name: 'Contact History', path: '/contact-history' },
     { name: 'WhatsApp Gateway', path: '/whatsapp-gateway' },
   ];
 
