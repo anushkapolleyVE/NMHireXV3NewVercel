@@ -2575,7 +2575,13 @@ def api_scheduling_confirm(
             cand_exp_val = ""
             if cand.total_experience_years is not None:
                 cand_exp_val = str(cand.total_experience_years).rstrip("0").rstrip(".")
-
+            # Convert requisition ID for Gateway API only
+            numeric_id = str(requisition_id).strip().removeprefix("VE")
+            
+            if not numeric_id.isdigit() or int(numeric_id) <= 0:
+                raise ValueError(f"Invalid requisition_id: {requisition_id}")
+            
+            gateway_requisition_id = int(numeric_id)
             gw_payload = {
                 "user_name": cand_name,
                 "email": cand_email,
@@ -2590,7 +2596,7 @@ def api_scheduling_confirm(
                 "cultural_fit_rating": 4,
                 "operation": "addcandidate",
                 "request_id": request_id,
-                "requisition_id": requisition_id,
+                "requisition_id": gateway_requisition_id,
                 "job_role": cand_role,
             }
             gw_res = add_candidate(gw_payload)
