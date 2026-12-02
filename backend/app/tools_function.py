@@ -735,7 +735,6 @@ def _send_whatsapp_cta_message(
         "Great news! 🎉 We'd love to move forward with your application.\n\n"
         "Please select your preferred date and time for the interview using the link below:\n\n"
         f"{scheduling_link}\n\n"
-        "💡 *Note:* If the link above is not clickable, please save this number to your contacts or tap 'Add to contacts' at the top of the chat.\n\n"
         "We look forward to connecting with you! 😊"
     )
     return _send_whatsapp_text_message(
