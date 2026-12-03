@@ -65,7 +65,7 @@ def find_candidates_by_phone(db: Session, phone_input: str) -> list[Candidate]:
     candidates = list(db.scalars(stmt).all())
 
     # Deduplicate by candidate UUID
-    unique_candidates = []
+    unique_candidates = []    
     seen_ids = set()
     for cand in candidates:
         if cand.id not in seen_ids:
@@ -148,7 +148,7 @@ def lookup_candidate_contact_info(db: Session, phones: list[str]) -> list[dict]:
         candidates = find_candidates_by_phone(db, raw_phone_str)
 
         if not candidates:
-            # Candidate is not in database: do not save to history
+        # Candidate is not in database: do not save to history
             results.append({
                 "phone": raw_phone_str,
                 "clean_phone": parsed["clean"],
