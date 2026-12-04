@@ -148,6 +148,15 @@ def _dashboard_priority(status: str, delivery_status: str) -> int:
     return DASHBOARD_STATUS_PRIORITY.get(status, DASHBOARD_LOWEST_PRIORITY)
 
 
+def _interview_sort_key(scheduled_at: datetime | None) -> tuple[int, float]:
+    """Today's and upcoming interviews first (soonest on top), then past ones (most recent on top)."""
+    if scheduled_at is None:
+        return (2, 0.0)
+    today = datetime.now(IST_ZONE).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
+    offset = (_to_naive_ist(scheduled_at) - today).total_seconds()
+    return (0, offset) if offset >= 0 else (1, -offset)
+
+
 def _row_requisition_id(jc: JobCandidate, job: Job, cand: Candidate) -> str | None:
     """Requisition ID for this row's job; the candidate's own value is last as it can come from another JD."""
     for value in (jc.requisition_id, job.requisition_id, cand.requisition_id):
@@ -250,7 +259,10 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
                 if jc.interview_scheduled_at
                 else None
             )
-            prioritized.append((_dashboard_priority(status, delivery_status), {
+            priority = _dashboard_priority(status, delivery_status)
+            is_scheduled_group = priority == DASHBOARD_STATUS_PRIORITY["INTERVIEW_SCHEDULED"]
+            interview_key = _interview_sort_key(jc.interview_scheduled_at) if is_scheduled_group else (0, 0.0)
+            prioritized.append(((priority, interview_key), {
                 "id": str(cand.id),
                 "job_candidate_id": str(jc.id),
                 "job_id": str(job.id),
@@ -265,7 +277,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
                 "updated_at": jc.updated_at.isoformat() if jc.updated_at else None,
             }))
 
-    # Stable sort: rows within each group keep the newest-first order of the query
+    # Scheduled rows are ordered by interview time; the stable sort keeps other groups newest-first
     prioritized.sort(key=lambda item: item[0])
     recent_candidates = [row for _, row in prioritized]
 
@@ -1765,6 +1777,7 @@ def get_all_candidates(db: Session, user_id: UUID) -> list[dict]:
 
     Detailed Functionality:
     - Queries candidates in an active interview stage who have a confirmed interview date and time.
+    - Sorts by interview time: today and upcoming (soonest first), then past (most recent first).
     - Returns one row per job, so a candidate with interviews for two jobs is listed twice.
     - Gathers interview appointment timestamps, test links, and contact history.
 
@@ -1801,6 +1814,7 @@ def get_all_candidates(db: Session, user_id: UUID) -> list[dict]:
         )
     ).all()
 
+    rows = sorted(rows, key=lambda row: _interview_sort_key(row[1].interview_scheduled_at))
     results = []
 
     for candidate, jc, job in rows:
