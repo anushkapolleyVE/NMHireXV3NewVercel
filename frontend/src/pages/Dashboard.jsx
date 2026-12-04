@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import { getUserDashboard } from '../utils/api';
 
+const REFRESH_INTERVAL_MS = 30000;
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const [dashboardData, setDashboardData] = useState(null);
@@ -11,18 +13,38 @@ export default function Dashboard() {
   const [copiedCurl, setCopiedCurl] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    let fetching = false;
+
     const fetchDashboard = async () => {
+      if (fetching) return;
+      fetching = true;
       try {
-        setLoading(true);
         const data = await getUserDashboard();
-        setDashboardData(data);
+        if (active) setDashboardData(data);
       } catch (err) {
+        // Keep showing the last loaded data if a refresh fails
         console.error("Error fetching dashboard:", err);
       } finally {
-        setLoading(false);
+        fetching = false;
+        if (active) setLoading(false);
       }
     };
+
+    // Refresh in the background, but only while the tab is visible
+    const refreshIfVisible = () => {
+      if (!document.hidden) fetchDashboard();
+    };
+
     fetchDashboard();
+    const timer = setInterval(refreshIfVisible, REFRESH_INTERVAL_MS);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
   }, []);
 
   const metrics = dashboardData?.metrics || {};

@@ -128,6 +128,26 @@ def get_user_job_candidates(db: Session, user_id: UUID, job_id: UUID) -> list[di
     return get_job_candidates(db, job_id, limit=50)
 
 
+# Dashboard table order: candidates needing recruiter attention come first.
+DASHBOARD_STATUS_PRIORITY = {
+    "INTERESTED": 0,
+    "INTERVIEW_LINK_SENT": 0,
+    "INTERVIEW_SCHEDULED": 1,
+    "INTERVIEW": 1,
+    "INTERVIEW_COMPLETED": 1,
+    "CONTACTED": 2,
+    "NOT_INTERESTED": 3,
+}
+DASHBOARD_LOWEST_PRIORITY = 4  # Failed or skipped
+
+
+def _dashboard_priority(status: str, delivery_status: str) -> int:
+    """Rank by recruitment status; any candidate whose latest message failed goes to the bottom."""
+    if delivery_status != "DELIVERED":
+        return DASHBOARD_LOWEST_PRIORITY
+    return DASHBOARD_STATUS_PRIORITY.get(status, DASHBOARD_LOWEST_PRIORITY)
+
+
 def get_user_dashboard(db: Session, user_id: UUID) -> dict:
     user = db.get(User, user_id)
     if not user:
@@ -141,6 +161,26 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
 
     all_jc = db.execute(q.order_by(JobCandidate.updated_at.desc())).all()
 
+    # Latest outbound message status per candidate, loaded in a single query
+    ranked_contacts = (
+        select(
+            CandidateContact.job_candidate_id,
+            CandidateContact.status,
+            func.row_number()
+            .over(
+                partition_by=CandidateContact.job_candidate_id,
+                order_by=CandidateContact.created_at.desc(),
+            )
+            .label("rn"),
+        )
+        .where(CandidateContact.message_type == "OUTBOUND")
+        .subquery()
+    )
+    latest_outbound_status = {
+        row.job_candidate_id: row.status
+        for row in db.execute(select(ranked_contacts).where(ranked_contacts.c.rn == 1))
+    }
+
     invites_sent = 0
     interested = 0
     meeting_scheduled = 0
@@ -150,7 +190,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
     failed_count = 0
     skipped_count = 0
 
-    recent_candidates = []
+    prioritized = []
 
     for jc, cand, job in all_jc:
         status = jc.recruitment_status or "NEW"
@@ -169,17 +209,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
         }
 
         if has_outreach:
-            latest_contact = db.scalar(
-                select(CandidateContact)
-                .where(
-                    CandidateContact.job_candidate_id == jc.id,
-                    CandidateContact.message_type == "OUTBOUND",
-                )
-                .order_by(CandidateContact.created_at.desc())
-                .limit(1)
-            )
-
-            c_status = (latest_contact.status if latest_contact else ("DELIVERED" if status in {"INTERESTED", "INTERVIEW_LINK_SENT", "INTERVIEW_SCHEDULED"} else "DELIVERED")).upper()
+            c_status = (latest_outbound_status.get(jc.id) or "DELIVERED").upper()
             if c_status in {"INVALID_PHONE", "SKIPPED", "SKIPPED_INVALID_PHONE"} or status in {"SKIPPED", "INVALID_PHONE", "SKIPPED_INVALID_PHONE"}:
                 delivery_status = "INVALID_PHONE"
                 display_status = "SKIPPED"
@@ -207,25 +237,28 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
                 if delivery_status not in {"FAILED", "INVALID_PHONE"}:
                     awaiting += 1
 
-            if len(recent_candidates) < 40:
-                scheduled_str = (
-                    _to_naive_ist(jc.interview_scheduled_at).strftime("%Y-%m-%dT%H:%M:%S")
-                    if jc.interview_scheduled_at
-                    else None
-                )
-                recent_candidates.append({
-                    "id": str(cand.id),
-                    "job_candidate_id": str(jc.id),
-                    "job_id": str(job.id),
-                    "name": cand.name or "Unnamed",
-                    "role": cand.current_role or job.title or "Position",
-                    "phone": cand.phone or "",
-                    "status": display_status,
-                    "delivery_status": delivery_status,
-                    "interview_scheduled_at": scheduled_str,
-                    "interview_link": jc.interview_link,
-                    "updated_at": jc.updated_at.isoformat() if jc.updated_at else None,
-                })
+            scheduled_str = (
+                _to_naive_ist(jc.interview_scheduled_at).strftime("%Y-%m-%dT%H:%M:%S")
+                if jc.interview_scheduled_at
+                else None
+            )
+            prioritized.append((_dashboard_priority(status, delivery_status), {
+                "id": str(cand.id),
+                "job_candidate_id": str(jc.id),
+                "job_id": str(job.id),
+                "name": cand.name or "Unnamed",
+                "role": cand.current_role or job.title or "Position",
+                "phone": cand.phone or "",
+                "status": display_status,
+                "delivery_status": delivery_status,
+                "interview_scheduled_at": scheduled_str,
+                "interview_link": jc.interview_link,
+                "updated_at": jc.updated_at.isoformat() if jc.updated_at else None,
+            }))
+
+    # Stable sort: rows within each group keep the newest-first order of the query
+    prioritized.sort(key=lambda item: item[0])
+    recent_candidates = [row for _, row in prioritized]
 
     return {
         "user_name": user.name,
