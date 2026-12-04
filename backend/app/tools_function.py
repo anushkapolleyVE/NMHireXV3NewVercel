@@ -128,13 +128,13 @@ def get_user_job_candidates(db: Session, user_id: UUID, job_id: UUID) -> list[di
     return get_job_candidates(db, job_id, limit=50)
 
 
-# Dashboard table order: candidates needing recruiter attention come first.
+# Dashboard table order: scheduled, interested, awaiting reply, not interested, failed.
 DASHBOARD_STATUS_PRIORITY = {
-    "INTERESTED": 0,
-    "INTERVIEW_LINK_SENT": 0,
-    "INTERVIEW_SCHEDULED": 1,
-    "INTERVIEW": 1,
-    "INTERVIEW_COMPLETED": 1,
+    "INTERVIEW_SCHEDULED": 0,
+    "INTERVIEW": 0,
+    "INTERVIEW_COMPLETED": 0,
+    "INTERESTED": 1,
+    "INTERVIEW_LINK_SENT": 1,
     "CONTACTED": 2,
     "NOT_INTERESTED": 3,
 }
@@ -146,6 +146,14 @@ def _dashboard_priority(status: str, delivery_status: str) -> int:
     if delivery_status != "DELIVERED":
         return DASHBOARD_LOWEST_PRIORITY
     return DASHBOARD_STATUS_PRIORITY.get(status, DASHBOARD_LOWEST_PRIORITY)
+
+
+def _row_requisition_id(jc: JobCandidate, job: Job, cand: Candidate) -> str | None:
+    """Requisition ID for this row's job; the candidate's own value is last as it can come from another JD."""
+    for value in (jc.requisition_id, job.requisition_id, cand.requisition_id):
+        if value and value.strip():
+            return value.strip()
+    return None
 
 
 def get_user_dashboard(db: Session, user_id: UUID) -> dict:
@@ -248,6 +256,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
                 "job_id": str(job.id),
                 "name": cand.name or "Unnamed",
                 "role": cand.current_role or job.title or "Position",
+                "requisition_id": _row_requisition_id(jc, job, cand),
                 "phone": cand.phone or "",
                 "status": display_status,
                 "delivery_status": delivery_status,
@@ -1752,12 +1761,11 @@ def bulk_update_candidate_status(
 
 
 def get_all_candidates(db: Session, user_id: UUID) -> list[dict]:
-    """Retrieve distinct candidates progressing through advanced interview stages.
+    """Retrieve candidates who have a scheduled interview.
 
     Detailed Functionality:
-    - Queries candidates with statuses: 'INTERESTED', 'INTERVIEW_LINK_SENT', 'INTERVIEW',
-      'INTERVIEW_SCHEDULED', 'INTERVIEW_COMPLETED'.
-    - Performs in-memory deduplication so each candidate is listed once with their most recent job context.
+    - Queries candidates in an active interview stage who have a confirmed interview date and time.
+    - Returns one row per job, so a candidate with interviews for two jobs is listed twice.
     - Gathers interview appointment timestamps, test links, and contact history.
 
     Parameters:
@@ -1784,7 +1792,8 @@ def get_all_candidates(db: Session, user_id: UUID) -> list[dict]:
                 "INTERVIEW",
                 "INTERVIEW_SCHEDULED",
                 "INTERVIEW_COMPLETED",
-            ])
+            ]),
+            JobCandidate.interview_scheduled_at.is_not(None),
         )
         .order_by(
             Candidate.created_at.desc(),
@@ -1792,14 +1801,9 @@ def get_all_candidates(db: Session, user_id: UUID) -> list[dict]:
         )
     ).all()
 
-    seen = set()
     results = []
 
     for candidate, jc, job in rows:
-        if candidate.id in seen:
-            continue
-        seen.add(candidate.id)
-
         score = (
             float(jc.overall_score)
             if jc.overall_score is not None
@@ -1842,6 +1846,7 @@ def get_all_candidates(db: Session, user_id: UUID) -> list[dict]:
             "id": str(candidate.id),
             "job_id": str(job.id),
             "job_candidate_id": str(jc.id),
+            "requisition_id": _row_requisition_id(jc, job, candidate),
             "name": candidate.name or "Unnamed",
             "email": candidate.email,
             "phone": candidate.phone,

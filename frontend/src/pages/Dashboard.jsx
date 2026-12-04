@@ -381,12 +381,13 @@ export default function Dashboard() {
               </div>
 
               <div className="overflow-auto max-h-[500px] custom-scrollbar pb-2 pr-1 relative">
-                <table className="w-full min-w-[820px] text-left border-collapse">
+                <table className="w-full min-w-[960px] text-left border-collapse">
                   <thead className="sticky top-0 bg-[#0B1121] z-10 before:absolute before:inset-0 before:bg-slate-900/50 before:-z-10 before:backdrop-blur-md">
                     <tr className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                      <th className="pb-4 pt-4 pl-3 border-b border-slate-700">Candidate</th>
-                      <th className="pb-4 pt-4 border-b border-slate-700">Role</th>
-                      <th className="pb-4 pt-4 border-b border-slate-700">WhatsApp</th>
+                      <th className="pb-4 pt-4 pl-3 pr-4 border-b border-slate-700">Req ID</th>
+                      <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Candidate</th>
+                      <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Role</th>
+                      <th className="pb-4 pt-4 pr-4 border-b border-slate-700">WhatsApp</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Delivery</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Response Status</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Interview Slot / Link</th>
@@ -396,7 +397,7 @@ export default function Dashboard() {
                   <tbody className="text-sm">
                     {loading ? (
                       <tr>
-                        <td colSpan="7" className="py-12 text-center text-slate-400">
+                        <td colSpan="8" className="py-12 text-center text-slate-400">
                           <div className="flex justify-center items-center">
                             <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-brand"></div>
                           </div>
@@ -404,13 +405,16 @@ export default function Dashboard() {
                       </tr>
                     ) : candidatesList.length > 0 ? candidatesList.map((cand) => (
                       <tr key={cand.job_candidate_id || cand.id} className="table-row-hover border-b border-slate-800 group">
-                        <td className="py-4 pl-3 rounded-l-lg">
+                        <td className="py-4 pl-3 pr-4 font-mono text-xs text-slate-300 whitespace-nowrap rounded-l-lg">
+                          {cand.requisition_id || '—'}
+                        </td>
+                        <td className="py-4 pr-4">
                           <p className="font-bold text-white group-hover:text-brand transition-colors">{cand.name}</p>
                         </td>
-                        <td className="py-4 font-medium text-slate-300">
+                        <td className="py-4 pr-4 font-medium text-slate-300">
                           {cand.role}
                         </td>
-                        <td className="py-4 font-mono text-xs text-slate-400">
+                        <td className="py-4 pr-4 font-mono text-xs text-slate-400">
                           {cand.phone || '—'}
                         </td>
                         <td className="py-4">
@@ -458,7 +462,7 @@ export default function Dashboard() {
                       </tr>
                     )) : (
                       <tr>
-                        <td colSpan="6" className="py-12 text-center text-slate-400">
+                        <td colSpan="8" className="py-12 text-center text-slate-400">
                           <div className="max-w-md mx-auto">
                             <p className="font-semibold text-white">No outreach invitations sent yet</p>
                             <p className="text-xs text-slate-400 mt-1">

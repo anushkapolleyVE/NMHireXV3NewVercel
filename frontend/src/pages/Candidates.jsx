@@ -36,7 +36,7 @@ export default function Candidates() {
           const dateStr = scheduled ? `${scheduled.date} ${scheduled.time}` : '';
           return {
             ...c,
-            searchStr: `${c.name} ${c.job || ''} ${c.skills || ''} ${dateStr}`.toLowerCase()
+            searchStr: `${c.requisition_id || ''} ${c.name} ${c.job || ''} ${c.skills || ''} ${dateStr}`.toLowerCase()
           };
         });
         setCandidates(enrichedData);
@@ -52,8 +52,6 @@ export default function Candidates() {
   const filtered = candidates.filter(c =>
     c.searchStr.includes(search.toLowerCase())
   );
-
-  const scheduledCount = candidates.filter(c => !!c.interview_scheduled_at).length;
 
   const FALLBACK_TEAMS_LINK = 'https://teams.microsoft.com/l/meetup-join/interview';
 
@@ -87,23 +85,17 @@ export default function Candidates() {
                 <span className="size-2 rounded-full bg-accent shadow-[0_0_10px_rgba(20,184,166,0.8)]"></span>
                 <p className="text-xs font-bold uppercase tracking-[0.15em] text-slate-300">Ready for Interview</p>
               </div>
-              <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl text-white">Interested Candidates</h1>
-              <p className="text-base text-slate-400">Review candidates who have accepted your outreach invitation.</p>
+              <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl text-white">Scheduled Candidates</h1>
+              <p className="text-base text-slate-400">Review candidates who have scheduled an interview.</p>
             </div>
 
           </div>
 
           <div className="mb-8 flex flex-wrap items-center gap-4 animate-slide-up opacity-0-init animate-delay-200">
-            <div className="glass-dark glass-dark-card rounded-2xl p-6 flex-1 relative overflow-hidden group min-w-[180px]">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-400 relative z-10">Total Interested</p>
-              <p className="mt-2 font-display text-4xl font-bold text-white relative z-10">{candidates.length}</p>
-              <p className="mt-2 text-[11px] font-semibold text-slate-400 relative z-10">Waiting for next steps</p>
-            </div>
-
             <div className="glass-dark glass-dark-card rounded-2xl p-6 flex-1 relative overflow-hidden group min-w-[180px]"
               style={{ background: 'linear-gradient(135deg, rgba(20,184,166,0.08) 0%, rgba(15,23,42,0.6) 100%)' }}>
               <p className="text-xs font-bold uppercase tracking-wider text-teal-400 relative z-10">Interviews Scheduled</p>
-              <p className="mt-2 font-display text-4xl font-bold text-white relative z-10">{scheduledCount}</p>
+              <p className="mt-2 font-display text-4xl font-bold text-white relative z-10">{candidates.length}</p>
               <p className="mt-2 text-[11px] font-semibold text-slate-400 relative z-10">Time &amp; date confirmed</p>
               <svg className="absolute right-4 bottom-4 w-10 h-10 text-teal-500/20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -115,7 +107,7 @@ export default function Candidates() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
               <input className="input-dark w-full rounded-xl pl-10 pr-4 py-4 text-sm placeholder:text-slate-500"
-                placeholder="Search candidates by name, skill, or date..."
+                placeholder="Search candidates by req ID, name, skill, or date..."
                 value={search} onChange={(e) => setSearch(e.target.value)}
               />
             </div>
@@ -126,9 +118,10 @@ export default function Candidates() {
               <table className="w-full min-w-[960px] text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-700 bg-slate-900/50 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    <th className="py-4 pl-6">Candidate</th>
+                    <th className="py-4 pl-6 pr-4">Req ID</th>
+                    <th className="py-4 pr-4">Candidate</th>
                     <th className="py-4">Job / Role</th>
-                    <th className="py-4">Status</th>
+                    <th className="py-4 pr-4">Status</th>
                     <th className="py-4">
                       <span className="flex items-center gap-1.5">
                         <svg className="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -142,19 +135,22 @@ export default function Candidates() {
                 </thead>
                 <tbody className="text-sm">
                   {loading ? (
-                    <tr><td colSpan="5" className="py-12 text-center text-slate-500">Loading interested candidates...</td></tr>
+                    <tr><td colSpan="6" className="py-12 text-center text-slate-500">Loading scheduled candidates...</td></tr>
                   ) : filtered.length === 0 ? (
-                    <tr><td colSpan="5" className="py-12 text-center text-slate-500">
-                      {search ? 'No candidates found matching your search.' : 'No candidates have accepted outreach invites yet.'}
+                    <tr><td colSpan="6" className="py-12 text-center text-slate-500">
+                      {search ? 'No candidates found matching your search.' : 'No candidates have scheduled an interview yet.'}
                     </td></tr>
                   ) : (
                     filtered.map(c => {
                       const scheduled = formatScheduledTime(c.interview_scheduled_at);
-                      const isScheduled = !!scheduled;
                       return (
-                        <tr key={c.id} className="table-row-hover border-b border-slate-800/50 group">
+                        <tr key={c.job_candidate_id} className="table-row-hover border-b border-slate-800/50 group">
 
-                          <td className="py-5 pl-6">
+                          <td className="py-5 pl-6 pr-4 font-mono text-xs text-slate-300 whitespace-nowrap">
+                            {c.requisition_id || '—'}
+                          </td>
+
+                          <td className="py-5 pr-4">
                             <p className="font-bold text-white text-base">{c.name}</p>
                             {c.email && <p className="text-xs text-slate-400 mt-1">{c.email}</p>}
                           </td>
@@ -165,19 +161,9 @@ export default function Candidates() {
                           </td>
 
                           <td className="py-5">
-                            {isScheduled ? (
-                              <span className="inline-flex rounded-full bg-teal-500/20 px-3 py-1 text-[11px] font-bold text-teal-300 ring-1 ring-teal-500/30 shadow-[0_0_8px_rgba(20,184,166,0.15)] items-center gap-1.5 w-max flex">
-                                <span className="size-1.5 rounded-full bg-teal-400"></span>Scheduled
-                              </span>
-                            ) : c.stage === 'INTERESTED' ? (
-                              <span className="inline-flex rounded-full bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-300 ring-1 ring-amber-500/30 items-center gap-1.5 w-max flex">
-                                <span className="size-1.5 rounded-full bg-amber-400 animate-pulse"></span>Awaiting Time
-                              </span>
-                            ) : (
-                              <span className="inline-flex rounded-full bg-accent/20 px-3 py-1 text-[11px] font-bold text-accent ring-1 ring-accent/30 shadow-[0_0_8px_rgba(20,184,166,0.15)] items-center gap-1.5 w-max flex">
-                                <span className="size-1.5 rounded-full bg-accent animate-pulse"></span>Interested
-                              </span>
-                            )}
+                            <span className="inline-flex rounded-full bg-teal-500/20 px-3 py-1 text-[11px] font-bold text-teal-300 ring-1 ring-teal-500/30 shadow-[0_0_8px_rgba(20,184,166,0.15)] items-center gap-1.5 w-max flex">
+                              <span className="size-1.5 rounded-full bg-teal-400"></span>Scheduled
+                            </span>
                           </td>
 
                           <td className="py-5">
@@ -203,10 +189,10 @@ export default function Candidates() {
 
                           <td className="py-5 pr-6">
                             <div className="flex items-center justify-end gap-1">
-                              <button onClick={() => handleCopyMeetingLink(c.id, c.interview_link)}
+                              <button onClick={() => handleCopyMeetingLink(c.job_candidate_id, c.interview_link)}
                                 title={c.interview_link ? 'Copy interview link' : 'Copy placeholder link'}
                                 className={`${c.interview_link ? 'rounded-l-xl' : 'rounded-xl'} px-4 py-2 text-xs font-bold text-white flex items-center gap-2 transition-all ${c.interview_link ? 'btn-neon' : 'bg-slate-700 hover:bg-slate-600 ring-1 ring-slate-600'}`}>
-                                {copiedId === c.id ? (
+                                {copiedId === c.job_candidate_id ? (
                                   <><svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>Copied!</>
                                 ) : (
                                   <><svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
