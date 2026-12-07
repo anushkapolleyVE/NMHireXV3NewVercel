@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { getAllCandidates } from '../utils/api';
 import Header from '../components/Header';
+import CandidateSearch from '../components/CandidateSearch';
 
 const formatScheduledTime = (isoStr) => {
   if (!isoStr) return null;
@@ -50,7 +51,7 @@ export default function Candidates() {
   }, []);
 
   const filtered = candidates.filter(c =>
-    c.searchStr.includes(search.toLowerCase())
+    c.searchStr.includes(search.trim().toLowerCase())
   );
 
   const FALLBACK_TEAMS_LINK = 'https://teams.microsoft.com/l/meetup-join/interview';
@@ -102,15 +103,12 @@ export default function Candidates() {
               </svg>
             </div>
 
-            <div className="relative flex-[2] min-w-[300px] self-end">
-              <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              <input className="input-dark w-full rounded-xl pl-10 pr-4 py-4 text-sm placeholder:text-slate-500"
-                placeholder="Search candidates by req ID, name, skill, or date..."
-                value={search} onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
+            <CandidateSearch
+              value={search}
+              onChange={setSearch}
+              placeholder="Search by candidate name, requisition ID, skill or date"
+              className="min-w-0 flex-[2] self-end"
+            />
           </div>
 
           <div className="glass-dark rounded-[24px] overflow-hidden animate-slide-up opacity-0-init animate-delay-300">
@@ -118,7 +116,7 @@ export default function Candidates() {
               <table className="w-full min-w-[960px] text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-700 bg-slate-900/50 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    <th className="py-4 pl-6 pr-4">Req ID</th>
+                    <th className="py-4 pl-6 pr-4 whitespace-nowrap">Requisition ID</th>
                     <th className="py-4 pr-4">Candidate</th>
                     <th className="py-4">Job / Role</th>
                     <th className="py-4 pr-4">Status</th>

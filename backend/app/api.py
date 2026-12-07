@@ -1764,13 +1764,14 @@ from .tools_function import (
     get_user_job_candidates,
     get_user_jobs,
     handle_whatsapp_webhook,
+    has_failed_outreach_template,
     schedule_candidate_interview,
     send_naukri_outreach_array,
     update_candidate_status,
     bulk_update_candidate_status,
     get_all_candidates,
-    get_pending_outreach_candidates,
-    send_pending_outreach_candidates,
+    get_outreach_queue,
+    send_queued_outreach,
 )
 
 # Main router for all application API endpoints with common prefix
@@ -2545,6 +2546,8 @@ def api_scheduling_confirm(
     from .gateway_service import add_candidate
     
     jc = db.get(JobCandidate, req.job_candidate_id)
+    if jc and has_failed_outreach_template(db, jc):
+        raise HTTPException(status_code=400, detail="Retry the failed outreach template before scheduling an interview.")
     cand = db.get(Candidate, jc.candidate_id) if jc else None
     job = db.get(Job, jc.job_id) if jc and jc.job_id else None
 
@@ -2709,6 +2712,9 @@ def api_post_reschedule(token: str, req: RescheduleRequest, db: Session = Depend
             status_code=400,
             detail="Cannot schedule an interview in the past. Please select a future time slot."
         )
+
+    if has_failed_outreach_template(db, jc):
+        raise HTTPException(status_code=400, detail="Retry the failed outreach template before rescheduling an interview.")
 
     existing_link = jc.interview_link
     if existing_link and "teams.microsoft.com" in existing_link:
@@ -2882,7 +2888,7 @@ def api_get_pending_outreach(
     Returns:
         list[dict]: Array of candidate objects with company, role, phone, and experience.
     """
-    return get_pending_outreach_candidates(db, user_id=user.id if user else None)
+    return get_outreach_queue(db, "PENDING_OUTREACH")
 
 
 @router.post("/outreach/send-pending")
@@ -2903,12 +2909,33 @@ def api_send_pending_outreach(
         dict: Summary of dispatched messages (sent, failed, skipped).
     """
     try:
-        res = send_pending_outreach_candidates(db, req.job_candidate_ids)
+        res = send_queued_outreach(db, req.job_candidate_ids, "PENDING_OUTREACH")
         return {"success": True, "data": res}
     except Exception as exc:
         db.rollback()
         raise HTTPException(status_code=500, detail=str(exc))
 
+
+
+@router.get("/outreach/failed")
+def api_get_failed_outreach(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return get_outreach_queue(db, "FAILED")
+
+
+@router.post("/outreach/retry-failed")
+def api_retry_failed_outreach(
+    req: SendPendingOutreachRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return {"success": True, "data": send_queued_outreach(db, req.job_candidate_ids, "FAILED")}
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 # ============================================================

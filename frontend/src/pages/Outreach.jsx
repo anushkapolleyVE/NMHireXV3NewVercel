@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { getOutreachData, updateCandidateStatus } from '../utils/api';
 import Header from '../components/Header';
+import CandidateSearch from '../components/CandidateSearch';
 
 export default function Outreach() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -11,6 +12,7 @@ export default function Outreach() {
   const focusedName = searchParams.get('name');
 
   const [candidates, setCandidates] = useState([]);
+  const [candidateSearch, setCandidateSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -43,7 +45,13 @@ export default function Outreach() {
     fetchOutreach();
   }, [focusedCandidateId, focusedJobCandidateId, focusedPhone]);
 
+  const candidateQuery = candidateSearch.trim().toLowerCase();
+  const matchingCandidates = candidates.filter(candidate =>
+    (candidate.name || '').toLowerCase().includes(candidateQuery)
+  );
+
   const handleShowAll = () => {
+    setCandidateSearch('');
     setSearchParams({});
   };
 
@@ -236,6 +244,8 @@ export default function Outreach() {
             </div>
           )}
 
+          <CandidateSearch value={candidateSearch} onChange={setCandidateSearch} className="mb-6 max-w-sm" />
+
           {/* Candidates */}
           <div className="space-y-4 animate-slide-up opacity-0-init animate-delay-200">
 
@@ -244,6 +254,10 @@ export default function Outreach() {
               <div className="py-12 text-center text-slate-500">
                 Loading outreach candidate response...
               </div>
+            ) : candidateQuery && matchingCandidates.length === 0 ? (
+              <p className="glass-dark rounded-2xl border border-slate-800 p-8 text-center text-slate-400">
+                No candidates match your search.
+              </p>
             ) : candidates.length === 0 ? (
 
               /* Empty State */
@@ -269,7 +283,7 @@ export default function Outreach() {
             ) : (
 
               /* Candidate List */
-              candidates.map(candidate => (
+              matchingCandidates.map(candidate => (
 
                 <div
                   key={`${candidate.job_id}-${candidate.id}`}
@@ -296,10 +310,15 @@ export default function Outreach() {
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" /></svg>
                           Failed
                         </span>
-                      ) : (
+                      ) : candidate.delivery_status === 'DELIVERED' ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-400 ring-1 ring-emerald-500/30">
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7" /></svg>
                           Delivered
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">
+                          {candidate.delivery_status === 'SENT' ? 'Sent' :
+                            candidate.delivery_status === 'INVALID_PHONE' ? 'Invalid phone' : 'Not attempted'}
                         </span>
                       )}
                       {getStatusBadge(candidate)}

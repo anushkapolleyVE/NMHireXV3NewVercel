@@ -5,7 +5,7 @@ import random
 import re
 from datetime import datetime
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import urllib.error
@@ -157,12 +157,78 @@ def _interview_sort_key(scheduled_at: datetime | None) -> tuple[int, float]:
     return (0, offset) if offset >= 0 else (1, -offset)
 
 
-def _row_requisition_id(jc: JobCandidate, job: Job, cand: Candidate) -> str | None:
+def _row_requisition_id(jc: JobCandidate, job: Job | None, cand: Candidate) -> str | None:
     """Requisition ID for this row's job; the candidate's own value is last as it can come from another JD."""
-    for value in (jc.requisition_id, job.requisition_id, cand.requisition_id):
+    for value in (jc.requisition_id, job.requisition_id if job else None, cand.requisition_id):
         if value and value.strip():
             return value.strip()
     return None
+
+
+def _recorded_outreach_filter():
+    return or_(
+        CandidateContact.message.startswith("Shortlisting template sent:"),
+        CandidateContact.message.startswith("Failed to send template "),
+        CandidateContact.message == "Hi",
+        CandidateContact.message.startswith("Hi | Delivery failed:"),
+    )
+
+
+def _legacy_outreach_receipt_filter():
+    return or_(
+        CandidateContact.message.startswith("Failed: "),
+        CandidateContact.message == "Candidate outreach invitation",
+        CandidateContact.message.startswith("Candidate outreach invitation | Delivery failed:"),
+    )
+
+
+def _outreach_contact_filter():
+    return (
+        (CandidateContact.channel == "WHATSAPP")
+        & (CandidateContact.message_type == "OUTBOUND")
+        & or_(_recorded_outreach_filter(), _legacy_outreach_receipt_filter())
+    )
+
+
+def _outreach_attempts(db: Session, job_candidate_ids: list[UUID]) -> dict[UUID, list[str]]:
+    if not job_candidate_ids:
+        return {}
+    attempts: dict[UUID, list[str]] = {}
+    legacy_status: dict[UUID, str] = {}
+    rows = db.execute(
+        select(CandidateContact.job_candidate_id, CandidateContact.status, _recorded_outreach_filter())
+        .where(
+            CandidateContact.job_candidate_id.in_(job_candidate_ids),
+            _outreach_contact_filter(),
+        )
+        .order_by(CandidateContact.created_at, CandidateContact.id)
+    )
+    for jc_id, status, recorded_send in rows:
+        if not status:
+            continue
+        outcome = "DELIVERED" if status == "READ" else status
+        if recorded_send:
+            attempts.setdefault(jc_id, []).append(outcome)
+        elif jc_id not in attempts:
+            # Older receipts share a candidate reference and cannot identify individual sends.
+            legacy_status[jc_id] = outcome
+
+    for jc_id, status in legacy_status.items():
+        attempts[jc_id] = [status, *attempts.get(jc_id, [])]
+    return attempts
+
+
+def _template_delivery_status(attempts: list[str], recruitment_status: str | None) -> str:
+    if attempts:
+        return attempts[-1]
+    if recruitment_status in {"SKIPPED", "INVALID_PHONE", "SKIPPED_INVALID_PHONE"}:
+        return "INVALID_PHONE"
+    return "FAILED" if recruitment_status == "FAILED" else "NOT_ATTEMPTED"
+
+
+def has_failed_outreach_template(db: Session, job_candidate: JobCandidate) -> bool:
+    attempts = _outreach_attempts(db, [job_candidate.id]).get(job_candidate.id, [])
+    return _template_delivery_status(attempts, job_candidate.recruitment_status) == "FAILED"
 
 
 def get_user_dashboard(db: Session, user_id: UUID) -> dict:
@@ -176,27 +242,23 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
         .join(Job, Job.id == JobCandidate.job_id)
     )
 
-    all_jc = db.execute(q.order_by(JobCandidate.updated_at.desc())).all()
+    all_jc = db.execute(q.order_by(JobCandidate.updated_at.desc(), JobCandidate.id)).all()
+    attempts_by_candidate = _outreach_attempts(db, [jc.id for jc, _, _ in all_jc])
 
-    # Latest outbound message status per candidate, loaded in a single query
-    ranked_contacts = (
-        select(
-            CandidateContact.job_candidate_id,
-            CandidateContact.status,
-            func.row_number()
-            .over(
-                partition_by=CandidateContact.job_candidate_id,
-                order_by=CandidateContact.created_at.desc(),
-            )
-            .label("rn"),
+    # Imported jobs can share the same requisition ID. Keep the row with outreach
+    # activity so its status, attempt history, and response link point to the same record.
+    requisition_rows = {}
+    for jc, cand, job in all_jc:
+        requisition_id = _row_requisition_id(jc, job, cand)
+        key = (cand.id, requisition_id.casefold() if requisition_id else job.id)
+        attempts = attempts_by_candidate.get(jc.id, [])
+        rank = (
+            bool(attempts) or jc.recruitment_status == "FAILED",
+            jc.interview_scheduled_at is not None,
         )
-        .where(CandidateContact.message_type == "OUTBOUND")
-        .subquery()
-    )
-    latest_outbound_status = {
-        row.job_candidate_id: row.status
-        for row in db.execute(select(ranked_contacts).where(ranked_contacts.c.rn == 1))
-    }
+        previous = requisition_rows.get(key)
+        if previous is None or rank > previous[0]:
+            requisition_rows[key] = (rank, jc, cand, job, requisition_id)
 
     invites_sent = 0
     interested = 0
@@ -209,9 +271,14 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
 
     prioritized = []
 
-    for jc, cand, job in all_jc:
+    for _, jc, cand, job, requisition_id in requisition_rows.values():
         status = jc.recruitment_status or "NEW"
-        has_outreach = status in {
+        attempts = attempts_by_candidate.get(jc.id, [])
+        if not attempts and status == "FAILED":
+            attempts = ["FAILED"]
+        delivery_status = _template_delivery_status(attempts, status)
+        display_status = status
+        has_outreach = bool(attempts) or status in {
             "CONTACTED",
             "INTERESTED",
             "INTERVIEW_LINK_SENT",
@@ -226,21 +293,16 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
         }
 
         if has_outreach:
-            c_status = (latest_outbound_status.get(jc.id) or "DELIVERED").upper()
-            if c_status in {"INVALID_PHONE", "SKIPPED", "SKIPPED_INVALID_PHONE"} or status in {"SKIPPED", "INVALID_PHONE", "SKIPPED_INVALID_PHONE"}:
-                delivery_status = "INVALID_PHONE"
+            if delivery_status == "INVALID_PHONE":
                 display_status = "SKIPPED"
                 skipped_count += 1
-            elif c_status == "FAILED" or status == "FAILED":
-                delivery_status = "FAILED"
+            elif delivery_status == "FAILED":
                 display_status = "FAILED"
                 failed_count += 1
-            else:
-                delivery_status = "DELIVERED"
-                display_status = status
+            elif delivery_status == "DELIVERED":
                 delivered_count += 1
 
-            if status not in {"SKIPPED", "INVALID_PHONE", "SKIPPED_INVALID_PHONE"}:
+            if delivery_status in {"SENT", "DELIVERED", "FAILED"}:
                 invites_sent += 1
 
             if status in {"INTERVIEW_SCHEDULED", "INTERVIEW", "INTERVIEW_COMPLETED"} or jc.interview_scheduled_at is not None:
@@ -254,28 +316,29 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
                 if delivery_status not in {"FAILED", "INVALID_PHONE"}:
                     awaiting += 1
 
-            scheduled_str = (
-                _to_naive_ist(jc.interview_scheduled_at).strftime("%Y-%m-%dT%H:%M:%S")
-                if jc.interview_scheduled_at
-                else None
-            )
-            priority = _dashboard_priority(status, delivery_status)
-            is_scheduled_group = priority == DASHBOARD_STATUS_PRIORITY["INTERVIEW_SCHEDULED"]
-            interview_key = _interview_sort_key(jc.interview_scheduled_at) if is_scheduled_group else (0, 0.0)
-            prioritized.append(((priority, interview_key), {
-                "id": str(cand.id),
-                "job_candidate_id": str(jc.id),
-                "job_id": str(job.id),
-                "name": cand.name or "Unnamed",
-                "role": cand.current_role or job.title or "Position",
-                "requisition_id": _row_requisition_id(jc, job, cand),
-                "phone": cand.phone or "",
-                "status": display_status,
-                "delivery_status": delivery_status,
-                "interview_scheduled_at": scheduled_str,
-                "interview_link": jc.interview_link,
-                "updated_at": jc.updated_at.isoformat() if jc.updated_at else None,
-            }))
+        scheduled_str = (
+            _to_naive_ist(jc.interview_scheduled_at).strftime("%Y-%m-%dT%H:%M:%S")
+            if jc.interview_scheduled_at
+            else None
+        )
+        priority = _dashboard_priority(status, delivery_status)
+        is_scheduled_group = priority == DASHBOARD_STATUS_PRIORITY["INTERVIEW_SCHEDULED"]
+        interview_key = _interview_sort_key(jc.interview_scheduled_at) if is_scheduled_group else (0, 0.0)
+        prioritized.append(((priority, interview_key), {
+            "id": str(cand.id),
+            "job_candidate_id": str(jc.id),
+            "job_id": str(job.id),
+            "name": cand.name or "Unnamed",
+            "role": cand.current_role or job.title or "Position",
+            "requisition_id": requisition_id,
+            "phone": cand.phone or "",
+            "status": display_status,
+            "delivery_status": delivery_status,
+            "outreach_attempts": attempts,
+            "interview_scheduled_at": scheduled_str,
+            "interview_link": jc.interview_link,
+            "updated_at": jc.updated_at.isoformat() if jc.updated_at else None,
+        }))
 
     # Scheduled rows are ordered by interview time; the stable sort keeps other groups newest-first
     prioritized.sort(key=lambda item: item[0])
@@ -502,6 +565,24 @@ def _send_whatsapp_payload(
 
         return False, None, None
 
+def _record_failed_outreach(
+    db: Session, job_candidate: JobCandidate, attempt_id: UUID, template_name: str,
+    error: dict | str | None,
+) -> None:
+    db.add(CandidateContact(
+        id=attempt_id,
+        job_candidate_id=job_candidate.id,
+        channel="WHATSAPP",
+        message_type="OUTBOUND",
+        message=f"Failed to send template {template_name}: {error}",
+        provider="NMVE",
+        status="FAILED",
+        sent_at=datetime.now(IST_ZONE).replace(tzinfo=None),
+    ))
+    job_candidate.recruitment_status = "FAILED"
+    db.commit()
+
+
 def _send_whatsapp_to_candidate(
     db: Session,
     job_id: UUID,
@@ -534,77 +615,10 @@ def _send_whatsapp_to_candidate(
             )
             return False
 
-        # --------------------------------------------------
-        # PHONE NUMBER
-        # --------------------------------------------------
-        if getattr(
-            settings,
-            "WHATSAPP_TEST_MODE",
-            False,
-        ):
-
-            # --------------------------------------------------
-            # TEST MODE
-            # NEVER USE CANDIDATE PHONE
-            # --------------------------------------------------
-            test_number = getattr(
-                settings,
-                "WHATSAPP_TEST_NUMBER",
-                "",
-            )
-            if not test_number:
-                print(
-                    "WHATSAPP TEST MODE is enabled but "
-                    "WHATSAPP_TEST_NUMBER is not configured. "
-                    "Blocking WhatsApp send."
-                )
-                return False
-
-            clean_phone = _clean_whatsapp_phone(
-                test_number
-            )
-
-            if not clean_phone:
-                print(
-                    "WHATSAPP_TEST_NUMBER is invalid. "
-                    "Blocking WhatsApp send."
-                )
-                return False
-
-            print(
-                f"WHATSAPP TEST MODE ENABLED - "
-                f"Sending ONLY to test number: "
-                f"{clean_phone}"
-            )
-
-        else:
-
-            raw_phone = target_phone
-            if not raw_phone:
-                if WHATSAPP_STAGE_NUMBERS:
-                    random_index = random.randint(
-                        0, len(WHATSAPP_STAGE_NUMBERS) - 1
-                    )
-                    raw_phone = WHATSAPP_STAGE_NUMBERS[random_index]
-                else:
-                    raw_phone = (
-                        str(candidate.phone)
-                        if candidate.phone
-                        else ""
-                    )
-
-
-            clean_phone = _clean_whatsapp_phone(
-                raw_phone
-            )
-
-            if not clean_phone:
-                print(
-                    "No valid phone number available "
-                    "for candidate. "
-                    "Skipping WhatsApp."
-                )
-                return False
+        raw_phone = target_phone
+        if not raw_phone:
+            raw_phone = random.choice(WHATSAPP_STAGE_NUMBERS) if WHATSAPP_STAGE_NUMBERS else candidate.phone
+        clean_phone = _clean_whatsapp_phone(raw_phone)
 
         # --------------------------------------------------
         # CONFIGURATION
@@ -628,9 +642,9 @@ def _send_whatsapp_to_candidate(
             "en_US",
         )
 
-        reference_id = (
-            f"NMHireX-{str(job_candidate.id)}"
-        )
+        attempt_id = uuid4()
+        reference_id = f"NMHireX-{job_candidate.id}:{attempt_id}"
+        db.refresh(job_candidate, with_for_update=True)
 
         # --------------------------------------------------
         # WHATSAPP PAYLOAD
@@ -658,18 +672,20 @@ def _send_whatsapp_to_candidate(
             f"{clean_phone}..."
         )
         success, response_body, provider_message_id = (
-            _send_whatsapp_payload(
-                payload
-            )
+            _send_whatsapp_payload(payload)
+            if clean_phone or getattr(settings, "WHATSAPP_TEST_MODE", False)
+            else (False, "Invalid phone number", None)
         )
 
         if not success:
+            _record_failed_outreach(db, job_candidate, attempt_id, template_name, response_body)
             return False
 
         # --------------------------------------------------
         # SAVE OUTBOUND MESSAGE
         # --------------------------------------------------
         contact = CandidateContact(
+            id=attempt_id,
             job_candidate_id=job_candidate.id,
             channel="WHATSAPP",
             message_type="OUTBOUND",
@@ -689,6 +705,7 @@ def _send_whatsapp_to_candidate(
             None,
             "NEW",
             "SHORTLISTED",
+            "FAILED",
         }:
             job_candidate.recruitment_status = (
                 "CONTACTED"
@@ -865,6 +882,7 @@ def _find_matching_candidates(#
 def _candidates_have_contact_history(
     db: Session,
     candidate_ids: list[UUID],
+    retry_job_candidate_id: UUID | None = None,
 ) -> bool:
     if not candidate_ids:
         return False
@@ -873,6 +891,10 @@ def _candidates_have_contact_history(
         select(CandidateContact.id)
         .join(JobCandidate, JobCandidate.id == CandidateContact.job_candidate_id)
         .where(JobCandidate.candidate_id.in_(candidate_ids))
+        .where(
+            or_(JobCandidate.id != retry_job_candidate_id, ~_outreach_contact_filter())
+            if retry_job_candidate_id else True
+        )
         .limit(1)
     ) is not None
     if has_contact_row:
@@ -882,6 +904,7 @@ def _candidates_have_contact_history(
         select(JobCandidate.id)
         .where(
             JobCandidate.candidate_id.in_(candidate_ids),
+            JobCandidate.id != retry_job_candidate_id if retry_job_candidate_id else True,
             func.upper(func.trim(JobCandidate.recruitment_status)).in_(
                 CONTACTED_RECRUITMENT_STATUSES
             ),
@@ -894,6 +917,7 @@ def _candidates_have_contact_history(
 def _candidate_has_contact_history(
     db: Session,
     candidate_id: UUID,
+    retry_job_candidate_id: UUID | None = None,
 ) -> bool:
     candidate = db.get(Candidate, candidate_id)
     if not candidate:
@@ -907,7 +931,7 @@ def _candidate_has_contact_history(
         email=candidate.email,
     )
     candidate_ids = list({candidate.id, *(c.id for c in matching_candidates)})
-    return _candidates_have_contact_history(db, candidate_ids)
+    return _candidates_have_contact_history(db, candidate_ids, retry_job_candidate_id)
 
 
 def _record_invalid_phone_contact(
@@ -1062,166 +1086,135 @@ def handle_whatsapp_webhook(
         ["messageId", "message_id", "externalMessageId", "external_message_id", "id"],
     )
     #Checks whether both the phone number and reference ID are missing.
-    if not phone and not reference_id:
+    if not phone and not reference_id and text_message.strip():
         return {
             "status": "IGNORED",
             "reason": "Missing phone and reference ID",
         }
 
-    # Update CandidateContact on delivery status receipts (e.g. delivered, failed, read, sent)
-    #This checks whether the webhook has no usable message text.
-    if not text_message or not text_message.strip():
-        #If payload["data"] is a dictionary, use that dictionary.
-        #Otherwise, use the complete payload
-        data_dict = payload.get("data") if isinstance(payload.get("data"), dict) else payload
-        status_val = (
-            #This searches for the delivery status using several possible field names.
-            data_dict.get("status")
-            or data_dict.get("deliveryStatus")
-            or data_dict.get("messageStatus")
-            or data_dict.get("delivery_status")
+    if not text_message.strip():
+        data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        event_id = payload.get("eventId")
+        event_parts = event_id.split(":") if isinstance(event_id, str) else []
+        status_event = len(event_parts) == 3 and event_parts[0].lower() == "status"
+        status = str(
+            data.get("status")
+            or data.get("deliveryStatus")
+            or data.get("messageStatus")
+            or data.get("delivery_status")
             or payload.get("deliveryStatus")
             or payload.get("messageStatus")
-            or ("failed" if (data_dict.get("errorCode") or data_dict.get("errorMessage") or payload.get("errorCode")) else None)
-        )
-        #if no delivery status was found then the webhook contanis  an eventid string 
-        if not status_val and isinstance(payload.get("eventId"), str):
-            #let eventid is eid = "status:wamid.example123:failed"
-            eid = payload.get("eventId").lower()
-            #as per example the status is failed
-            #so status value is faild
-            #if in eventvalue there is something called delivered status would be delivered
-            #if in eventvalue there is something called sent status would be delivered
-            if ":failed" in eid:
-                status_val = "failed"
-            elif ":delivered" in eid:
-                status_val = "delivered"
-            elif ":sent" in eid:
-                status_val = "sent"
-        #means a delivery status was found.
-        if status_val:
-            status_clean = str(status_val).strip().upper()
-            target_contact = None
-            #Checks whether a provider message ID is available.
-            #Prepares a query to retrieve a CandidateContact object.
-            #Filters records to find the one whose stored external message ID matches the webhook message ID.
-            #Executes the query and returns the matching CandidateContact object, or None.
-            if provider_message_id:
-                target_contact = db.scalar(
-                    select(CandidateContact)
-                    .where(CandidateContact.external_message_id == provider_message_id)
-                    .limit(1)
-                )
-                #No matching contact was found yet.
-                #A reference ID exists.
-                #The reference ID starts with "NMHireX-".
-            if not target_contact and reference_id and reference_id.startswith("NMHireX-"):
-                #Removes the prefix.
-                #example NMHireX-123e4567-e89b-12d3-a456-426614174000
-                #after strip 123e4567-e89b-12d3-a456-426614174000
-                ref_jc_id = reference_id.replace("NMHireX-", "").strip()
-                try:
-                    #converts the reference ID string into a UUID.
-                    #The query finds an outbound contact record associated with that JobCandidate.
-                    #.order_by(CandidateContact.created_at.desc()) sorts the records newest first.
-                    #.limit(1) retrieves the latest matching record.
-                    #try/except handles invalid UUID values without crashing the function.
-                    target_contact = db.scalar(
-                        select(CandidateContact)
-                        .where(
-                            CandidateContact.job_candidate_id == UUID(ref_jc_id),
-                            CandidateContact.message_type == "OUTBOUND",
-                        )
-                        .order_by(CandidateContact.created_at.desc())
-                        .limit(1)
-                    )
-                except (ValueError, TypeError):
-                    target_contact = None
-                    #If the previous searches failed and a phone number exists, the function tries matching by phone.
-            if not target_contact and phone:
-                raw_digits = "".join(filter(str.isdigit, phone))
-                target_contact = db.scalar(
-                    select(CandidateContact)#retrieves contact records.
-                    .join(JobCandidate, JobCandidate.id == CandidateContact.job_candidate_id)#connects candidate-contacts to job-candidate records.
-                    .join(Candidate, Candidate.id == JobCandidate.candidate_id)#connects contacts to job-candidate records.
-                    .where(
-                        (Candidate.phone == phone) | #phone checks the normalized phone number.
-                        (Candidate.phone == raw_digits) | #raw_digits checks the digits-only number.
-                        ((Candidate.phone.like(f"%{raw_digits[-10:]}")) if len(raw_digits) >= 10 else (Candidate.phone == phone)),
-                        CandidateContact.message_type == "OUTBOUND"
-                    )
-                    .order_by(CandidateContact.created_at.desc())
-                    .limit(1)
-                )
-            if target_contact:
-                if "DELIVER" in status_clean:
-                    target_contact.status = "DELIVERED"
-                    target_contact.delivered_at = datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None)
-                elif "FAIL" in status_clean or "UNDELIVER" in status_clean or data_dict.get("errorCode"):
-                    target_contact.status = "FAILED"
-                    err_msg = data_dict.get("errorMessage") or data_dict.get("error") or find_value(payload, ["errorMessage", "error", "error_message", "reason"]) or "Delivery failed"
-                    target_contact.message = f"Failed: {err_msg}"
-                    jc_rec = db.get(JobCandidate, target_contact.job_candidate_id)
-                    if jc_rec and jc_rec.recruitment_status in {None, "NEW", "CONTACTED"}:
-                        jc_rec.recruitment_status = "FAILED"
-                elif "READ" in status_clean:
-                    target_contact.status = "READ"
-                    target_contact.read_at = datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None)
-                elif "SENT" in status_clean:
-                    target_contact.status = "SENT"
-                    target_contact.sent_at = target_contact.sent_at or datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None)
-                db.commit()
-                print(f"WEBHOOK: Updated delivery status of contact {target_contact.id} to {target_contact.status}")
-                return {
-                    "status": "STATUS_UPDATED",
-                    "delivery_status": target_contact.status,
-                }
-            elif reference_id and reference_id.startswith("NMHireX-"):
-                ref_jc_id = reference_id.replace("NMHireX-", "").strip()
-                try:
-                    jc_uuid = UUID(ref_jc_id)
-                    if db.get(JobCandidate, jc_uuid):
-                        err_msg = data_dict.get("errorMessage") or find_value(payload, ["errorMessage", "error", "error_message"]) or "Delivery failed"
-                        is_failed = "FAIL" in status_clean or "UNDELIVER" in status_clean or data_dict.get("errorCode")
-                        is_delivered = "DELIVER" in status_clean
-                        new_contact = CandidateContact(
-                            job_candidate_id=jc_uuid,
-                            channel="WHATSAPP",
-                            message_type="OUTBOUND",
-                            message=f"Failed: {err_msg}" if is_failed else "Candidate outreach invitation",
-                            provider="NMVE",
-                            external_message_id=provider_message_id,
-                            status="FAILED" if is_failed else ("DELIVERED" if is_delivered else "SENT"),
-                            sent_at=datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None),
-                            delivered_at=datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None) if is_delivered else None,
-                        )
-                        db.add(new_contact)
-                        if is_failed:
-                            target_jc = db.get(JobCandidate, jc_uuid)
-                            if target_jc and target_jc.recruitment_status in {None, "NEW", "CONTACTED"}:
-                                target_jc.recruitment_status = "FAILED"
-                        db.commit()
-                        print(f"WEBHOOK: Created contact for {jc_uuid} with status {new_contact.status}")
-                        return {
-                            "status": "STATUS_CREATED",
-                            "delivery_status": new_contact.status,
-                        }
-                    else:
-                        print(f"WEBHOOK: JobCandidate {jc_uuid} not found in DB. Skipping contact creation.")
-                except (ValueError, TypeError):
-                    pass
+            or ("failed" if data.get("errorCode") or data.get("errorMessage") or payload.get("errorCode") else None)
+            or (event_parts[2] if status_event else "")
+        ).strip().upper()
+        if not status:
+            return {"status": "IGNORED", "reason": "Empty message body or delivery status receipt"}
 
-        print(f"WEBHOOK: Delivery status or empty message received from {phone} (ignoring).")
+        # Event IDs and message IDs can differ. Only match on an actual message ID.
+        receipt_message_id = find_value(
+            payload, ["messageId", "message_id", "externalMessageId", "external_message_id"]
+        ) or (event_parts[1] if status_event else None)
+        if not receipt_message_id and provider_message_id and provider_message_id.startswith("wamid."):
+            receipt_message_id = provider_message_id
+        target_contact = None
+        jc = None
+        if reference_id and reference_id.startswith("NMHireX-"):
+            jc_part, separator, attempt_part = reference_id[len("NMHireX-"):].partition(":")
+            try:
+                jc = db.get(JobCandidate, UUID(jc_part), with_for_update=True)
+                if separator:
+                    target_contact = db.get(CandidateContact, UUID(attempt_part))
+            except ValueError:
+                return {"status": "IGNORED", "reason": "Invalid outreach reference"}
+            if not jc or (separator and (not target_contact or target_contact.job_candidate_id != jc.id)):
+                return {"status": "IGNORED", "reason": "Unknown outreach attempt"}
+
+        if not target_contact and receipt_message_id:
+            query = select(CandidateContact).where(
+                CandidateContact.external_message_id == receipt_message_id,
+                CandidateContact.message_type == "OUTBOUND",
+            )
+            if jc:
+                query = query.where(CandidateContact.job_candidate_id == jc.id)
+            target_contact = db.scalar(query.order_by(CandidateContact.created_at.desc()).limit(1))
+
+        if not target_contact and jc:
+            latest_contact = db.scalar(
+                select(CandidateContact)
+                .where(CandidateContact.job_candidate_id == jc.id, _outreach_contact_filter())
+                .order_by(CandidateContact.created_at.desc(), CandidateContact.id.desc())
+                .limit(1)
+            )
+            if latest_contact:
+                is_recorded_send = db.scalar(
+                    select(_recorded_outreach_filter()).where(CandidateContact.id == latest_contact.id)
+                )
+                if is_recorded_send:
+                    return {"status": "IGNORED", "reason": "Receipt could not be matched to the recorded send"}
+                target_contact = latest_contact
+
+        if not target_contact and not jc:
+            return {"status": "IGNORED", "reason": "Unmatched delivery receipt"}
+
+        is_failed = "FAIL" in status or "UNDELIVER" in status or data.get("errorCode") or payload.get("errorCode")
+        now = datetime.now(IST_ZONE).replace(tzinfo=None)
+        created = target_contact is None
+        if created:
+            target_contact = CandidateContact(
+                job_candidate_id=jc.id,
+                channel="WHATSAPP",
+                message_type="OUTBOUND",
+                message="Candidate outreach invitation",
+                provider="NMVE",
+                external_message_id=receipt_message_id,
+                status="SENT",
+                sent_at=now,
+            )
+            db.add(target_contact)
+        else:
+            if not jc:
+                jc = db.get(JobCandidate, target_contact.job_candidate_id, with_for_update=True)
+            db.refresh(target_contact)
+
+        if is_failed:
+            target_contact.status = "FAILED"
+            reason = data.get("errorMessage") or data.get("error") or find_value(payload, ["errorMessage", "error", "error_message", "reason"]) or "Delivery failed"
+            if target_contact.message:
+                original = target_contact.message.split(" | Delivery failed:", 1)[0]
+                target_contact.message = f"{original} | Delivery failed: {reason}"
+        elif "DELIVER" in status:
+            target_contact.status = "DELIVERED"
+            target_contact.delivered_at = now
+        elif "READ" in status:
+            target_contact.status = "READ"
+            target_contact.read_at = now
+        elif "SENT" in status and target_contact.status not in {"DELIVERED", "READ", "FAILED"}:
+            target_contact.status = "SENT"
+            target_contact.sent_at = target_contact.sent_at or now
+
+        db.flush()
+        latest_attempt_id = db.scalar(
+            select(CandidateContact.id)
+            .where(CandidateContact.job_candidate_id == target_contact.job_candidate_id, _outreach_contact_filter())
+            .order_by(CandidateContact.created_at.desc(), CandidateContact.id.desc())
+            .limit(1)
+        )
+        if jc and latest_attempt_id == target_contact.id:
+            if is_failed and jc.recruitment_status in {None, "NEW", "CONTACTED"}:
+                jc.recruitment_status = "FAILED"
+            elif not is_failed and target_contact.status in {"DELIVERED", "READ"} and jc.recruitment_status == "FAILED":
+                jc.recruitment_status = "CONTACTED"
+        db.commit()
         return {
-            "status": "IGNORED",
-            "reason": "Empty message body or delivery status receipt",
+            "status": "STATUS_CREATED" if created else "STATUS_UPDATED",
+            "delivery_status": target_contact.status,
         }
 
     job_candidate = None
     if reference_id:
         candidate_prefix = "NMHireX-"
         if reference_id.startswith(candidate_prefix):
-            candidate_job_id = reference_id[len(candidate_prefix):]
+            candidate_job_id = reference_id[len(candidate_prefix):].split(":", 1)[0]
             try:
                 job_candidate = db.get(JobCandidate, UUID(candidate_job_id))
             except (ValueError, TypeError):
@@ -1268,6 +1261,9 @@ def handle_whatsapp_webhook(
             "status": "IGNORED",
             "reason": "No active JobCandidate found",
         }
+
+    if has_failed_outreach_template(db, job_candidate):
+        return {"status": "IGNORED", "reason": "Outreach template failed"}
 
     if provider_message_id:
         duplicate = db.scalar(
@@ -1435,6 +1431,9 @@ def schedule_candidate_interview(
     if not job_candidate:
         raise ValueError("JobCandidate not found")
 
+    if has_failed_outreach_template(db, job_candidate):
+        raise ValueError("Retry the failed outreach template before scheduling an interview.")
+
     if job_candidate.recruitment_status == "NOT_INTERESTED":
         raise ValueError("Candidate is not interested")
 
@@ -1563,6 +1562,7 @@ def get_outreach_candidates(
 
     rows = db.execute(q.order_by(JobCandidate.updated_at.desc())).all()
 
+    attempts_by_candidate = _outreach_attempts(db, [jc.id for jc, _, _ in rows])
     results = []
 
     for jc, job, candidate in rows:
@@ -1596,23 +1596,21 @@ def get_outreach_candidates(
             else None
         )
 
-        latest_outbound = db.scalar(
-            select(CandidateContact)
-            .where(
-                CandidateContact.job_candidate_id == jc.id,
-                CandidateContact.channel == "WHATSAPP",
-                CandidateContact.message_type == "OUTBOUND",
-            )
-            .order_by(CandidateContact.created_at.desc())
-            .limit(1)
+        delivery_status = _template_delivery_status(
+            attempts_by_candidate.get(jc.id, []), jc.recruitment_status
         )
-        c_status = (latest_outbound.status if latest_outbound else ("DELIVERED" if response_text or jc.recruitment_status in {"INTERESTED", "INTERVIEW_LINK_SENT", "INTERVIEW_SCHEDULED"} else "DELIVERED")).upper()
-        if c_status == "FAILED":
-            delivery_status = "FAILED"
-        elif c_status in {"INVALID_PHONE", "SKIPPED", "SKIPPED_INVALID_PHONE"}:
-            delivery_status = "INVALID_PHONE"
-        else:
-            delivery_status = "DELIVERED"
+        failure_message = None
+        if delivery_status == "FAILED" and candidate_id:
+            failure_message = db.scalar(
+                select(CandidateContact.message)
+                .where(
+                    CandidateContact.job_candidate_id == jc.id,
+                    CandidateContact.status == "FAILED",
+                    _outreach_contact_filter(),
+                )
+                .order_by(CandidateContact.created_at.desc(), CandidateContact.id.desc())
+                .limit(1)
+            )
 
         # Exclude failed outreach invitations from default outreach list,
         # but allow viewing if specifically requested by candidate_id
@@ -1628,7 +1626,7 @@ def get_outreach_candidates(
             "job": job.title or "Unknown Role",
             "status": "FAILED" if delivery_status == "FAILED" else jc.recruitment_status,
             "delivery_status": delivery_status,
-            "error_message": latest_outbound.message if (latest_outbound and c_status == "FAILED") else None,
+            "error_message": failure_message,
             "interview_scheduled_at": (
                 _to_naive_ist(jc.interview_scheduled_at).strftime("%Y-%m-%dT%H:%M:%S")
                 if jc.interview_scheduled_at
@@ -2336,30 +2334,13 @@ def send_naukri_outreach_array(
             queued_count += 1
             continue
 
-        # ----------------------------------------------------------------
-        # Determine actual destination phone (test mode override)
-        # ----------------------------------------------------------------
-        dest_phone = clean_phone
-        if getattr(settings, "WHATSAPP_TEST_MODE", False):
-            test_number = getattr(settings, "WHATSAPP_TEST_NUMBER", "")
-            dest_phone = _clean_whatsapp_phone(test_number) or ""
-            if not dest_phone:
-                results.append({
-                    "no": serial_no,
-                    "name": name,
-                    "phone": clean_phone,
-                    "status": "FAILED_TEST_MODE_NO_NUMBER",
-                })
-                failed_count += 1
-                continue
-
-        # ----------------------------------------------------------------
-        # Build and send the WhatsApp template payload
-        # ----------------------------------------------------------------
-        reference_id = f"NMHireX-{str(job_candidate.id)}"
+        attempt_id = uuid4()
+        reference_id = f"NMHireX-{job_candidate.id}:{attempt_id}"
+        db.flush()
+        db.refresh(job_candidate, with_for_update=True)
 
         payload = {
-            "to": dest_phone,
+            "to": clean_phone,
             "templateName": template_name,
             "bodyParams": [name, role, _company, _company],
             "languageCode": template_language,
@@ -2367,22 +2348,11 @@ def send_naukri_outreach_array(
             "callbackUrl": callback_url,
         }
 
-        print(f"[NaukriOutreach] Sending to {dest_phone} for candidate '{name}' ...")
+        print(f"[NaukriOutreach] Sending to {clean_phone} for candidate '{name}' ...")
         success, response_body, provider_message_id = _send_whatsapp_payload(payload)
 
         if not success:
-            failed_contact = CandidateContact(
-                job_candidate_id=job_candidate.id,
-                channel="WHATSAPP",
-                message_type="OUTBOUND",
-                message=f"Failed to send template {template_name}: {response_body}",
-                provider="NMVE",
-                status="FAILED",
-                sent_at=datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None),
-            )
-            db.add(failed_contact)
-            job_candidate.recruitment_status = "FAILED"
-            db.commit()
+            _record_failed_outreach(db, job_candidate, attempt_id, template_name, response_body)
 
             results.append({
                 "no": serial_no,
@@ -2399,6 +2369,7 @@ def send_naukri_outreach_array(
         # Persist the outbound message
         # ----------------------------------------------------------------
         contact = CandidateContact(
+            id=attempt_id,
             job_candidate_id=job_candidate.id,
             channel="WHATSAPP",
             message_type="OUTBOUND",
@@ -2438,46 +2409,25 @@ def send_naukri_outreach_array(
     }
 
 
-def get_pending_outreach_candidates(
-    db: Session,
-    user_id: UUID | None = None,
-) -> list[dict]:
-    """Retrieve candidates queued for manual outreach review on the frontend portal.
-
-    Detailed Functionality:
-    - Queries all candidates where `JobCandidate.recruitment_status == 'PENDING_OUTREACH'`.
-    - Double checks that no prior outbound contact history exists (`_candidate_has_contact_history()`).
-    - Formats candidates with contact details, current company, applied role, experience,
-      and job requisition metadata.
-    - Used directly by `GET /api/outreach/pending` to populate the table on `/outreach/pending`.
-
-    Parameters:
-        db (Session): Active SQLAlchemy database session.
-        user_id (UUID | None): Optional recruiter ID filter.
-
-    Returns:
-        list[dict]: Array of candidates awaiting recruiter outreach selection.
-    """
+def get_outreach_queue(db: Session, queue_status: str) -> list[dict]:
+    """Return candidates in the shared recruiter outreach queue."""
     query = (
         select(Candidate, JobCandidate, Job)
         .join(JobCandidate, JobCandidate.candidate_id == Candidate.id)
         .outerjoin(Job, Job.id == JobCandidate.job_id)
-        .where(JobCandidate.recruitment_status == "PENDING_OUTREACH")
+        .where(JobCandidate.recruitment_status == queue_status)
         .order_by(JobCandidate.created_at.desc(), Candidate.created_at.desc())
     )
 
     rows = db.execute(query).all()
     results = []
-    seen = set()
+    attempts_by_candidate = (
+        _outreach_attempts(db, [jc.id for _, jc, _ in rows])
+        if queue_status == "FAILED" else {}
+    )
 
     for candidate, jc, job in rows:
-        if jc.id in seen:
-            continue
-        seen.add(jc.id)
-
-        # Confirm no outbound contact has been made globally (by ID, phone, or email)
-        has_outbound = _candidate_has_contact_history(db, candidate.id)
-        if has_outbound:
+        if queue_status == "PENDING_OUTREACH" and _candidate_has_contact_history(db, candidate.id):
             continue
 
         results.append({
@@ -2490,41 +2440,21 @@ def get_pending_outreach_candidates(
             "company": candidate.current_company or "",
             "role": candidate.current_role or (job.title if job else "Software Engineer"),
             "experience": float(candidate.total_experience_years) if candidate.total_experience_years is not None else None,
-            "requisition_id": jc.requisition_id or candidate.requisition_id or (str(job.requisition_id) if job and job.requisition_id else None),
+            "requisition_id": _row_requisition_id(jc, job, candidate),
             "status": jc.recruitment_status,
+            "attempt_count": len(attempts_by_candidate.get(jc.id, [])) or int(queue_status == "FAILED"),
             "created_at": jc.created_at.isoformat() if jc.created_at else None,
         })
 
     return results
 
 
-def send_pending_outreach_candidates(
+def send_queued_outreach(
     db: Session,
     job_candidate_ids: list[UUID],
+    queue_status: str,
 ) -> dict:
-    """Manually dispatch WhatsApp template invitations to recruiter-selected pending candidates.
-
-    Detailed Functionality:
-    - Called when a recruiter selects one, multiple, or all candidates on `/outreach/pending`
-      and clicks the WhatsApp icon action button (`POST /api/outreach/send-pending`).
-    - For each selected `JobCandidate`:
-      * Verifies candidate exists and has not already received an outreach invite.
-      * Normalizes candidate phone number via `_clean_whatsapp_phone()`.
-      * Builds template payload for `candidate_shortlisted_outreach` with candidate name,
-        applied role, and company name.
-      * Dispatches template via Key 1 (`WHATSAPP_MESSAGE_API_KEY`).
-      * On delivery success: updates `recruitment_status = 'CONTACTED'`, logs outbound in `candidate_contacts`.
-      * The subsequent flow (candidate WhatsApp reply -> interest classification ->
-        slot booking -> gateway add_candidate via Key 2 -> confirmation WhatsApp via Key 1)
-        continues identically to automated mode.
-
-    Parameters:
-        db (Session): Active SQLAlchemy database session.
-        job_candidate_ids (list[UUID]): List of selected `JobCandidate` UUIDs to contact.
-
-    Returns:
-        dict: Dispatch summary with total, sent, failed, and skipped counts.
-    """
+    """Send an invitation to each selected candidate still in the requested queue."""
     callback_url = getattr(
         settings,
         "WHATSAPP_CALLBACK_URL",
@@ -2539,8 +2469,9 @@ def send_pending_outreach_candidates(
     failed_count = 0
     skipped_count = 0
 
-    for jc_id in job_candidate_ids:
-        jc = db.get(JobCandidate, jc_id)
+    unique_ids = dict.fromkeys(job_candidate_ids)
+    for jc_id in unique_ids:
+        jc = db.get(JobCandidate, jc_id, populate_existing=True, with_for_update=True)
         if not jc:
             results.append({
                 "job_candidate_id": str(jc_id),
@@ -2548,6 +2479,12 @@ def send_pending_outreach_candidates(
                 "error": "Job candidate record not found",
             })
             failed_count += 1
+            continue
+
+        if jc.recruitment_status != queue_status:
+            results.append({"job_candidate_id": str(jc.id), "status": "SKIPPED_QUEUE_CHANGED"})
+            skipped_count += 1
+            db.commit()
             continue
 
         candidate = db.get(Candidate, jc.candidate_id)
@@ -2563,7 +2500,8 @@ def send_pending_outreach_candidates(
         job = db.get(Job, jc.job_id) if jc.job_id else None
 
         # Check if already contacted globally (by candidate ID, phone, or email)
-        if _candidate_has_contact_history(db, candidate.id):
+        retry_id = jc.id if queue_status == "FAILED" else None
+        if _candidate_has_contact_history(db, candidate.id, retry_id):
             results.append({
                 "job_candidate_id": str(jc.id),
                 "name": candidate.name,
@@ -2571,10 +2509,11 @@ def send_pending_outreach_candidates(
                 "status": "SKIPPED_ALREADY_CONTACTED",
             })
             skipped_count += 1
+            db.commit()
             continue
 
         clean_phone = _clean_whatsapp_phone(candidate.phone)
-        if not clean_phone:
+        if not clean_phone and not retry_id:
             _record_invalid_phone_contact(db, jc)
             results.append({
                 "job_candidate_id": str(jc.id),
@@ -2585,28 +2524,26 @@ def send_pending_outreach_candidates(
             failed_count += 1
             continue
 
-        # Test mode override
-        dest_phone = clean_phone
-        if getattr(settings, "WHATSAPP_TEST_MODE", False):
-            test_number = getattr(settings, "WHATSAPP_TEST_NUMBER", "")
-            dest_phone = _clean_whatsapp_phone(test_number) or ""
-            if not dest_phone:
-                results.append({
-                    "job_candidate_id": str(jc.id),
-                    "name": candidate.name,
-                    "phone": clean_phone,
-                    "status": "FAILED_TEST_MODE_NO_NUMBER",
-                })
-                failed_count += 1
-                continue
+        if retry_id and not _outreach_attempts(db, [jc.id]):
+            db.add(CandidateContact(
+                job_candidate_id=jc.id,
+                channel="WHATSAPP",
+                message_type="OUTBOUND",
+                message="Failed: Previous outreach attempt",
+                provider="NMVE",
+                status="FAILED",
+                created_at=datetime.now(IST_ZONE).replace(tzinfo=None),
+            ))
+            db.flush()
 
         name = candidate.name or "Candidate"
         role = candidate.current_role or (job.title if job else "the position")
         company = default_company or "Virtual Employee Pvt Ltd"
 
-        reference_id = f"NMHireX-{str(jc.id)}"
+        attempt_id = uuid4()
+        reference_id = f"NMHireX-{jc.id}:{attempt_id}"
         payload = {
-            "to": dest_phone,
+            "to": clean_phone,
             "templateName": template_name,
             "bodyParams": [name, role, company, company],
             "languageCode": template_language,
@@ -2614,22 +2551,12 @@ def send_pending_outreach_candidates(
             "callbackUrl": callback_url,
         }
 
-        print(f"[PendingOutreach] Sending WhatsApp to {dest_phone} for candidate '{name}' ...")
-        success, response_body, provider_message_id = _send_whatsapp_payload(payload)
+        success, response_body, provider_message_id = (
+            _send_whatsapp_payload(payload) if clean_phone else (False, "Invalid phone number", None)
+        )
 
         if not success:
-            failed_contact = CandidateContact(
-                job_candidate_id=jc.id,
-                channel="WHATSAPP",
-                message_type="OUTBOUND",
-                message=f"Failed to send template {template_name}: {response_body}",
-                provider="NMVE",
-                status="FAILED",
-                sent_at=datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None),
-            )
-            db.add(failed_contact)
-            jc.recruitment_status = "FAILED"
-            db.commit()
+            _record_failed_outreach(db, jc, attempt_id, template_name, response_body)
 
             results.append({
                 "job_candidate_id": str(jc.id),
@@ -2643,6 +2570,7 @@ def send_pending_outreach_candidates(
 
         # Success: persist outbound contact
         contact = CandidateContact(
+            id=attempt_id,
             job_candidate_id=jc.id,
             channel="WHATSAPP",
             message_type="OUTBOUND",
@@ -2656,7 +2584,7 @@ def send_pending_outreach_candidates(
         db.add(contact)
         jc.recruitment_status = "CONTACTED"
         db.commit()
-        _record_outreach_history(db, phone=clean_phone or (cand.phone if cand else ""), candidate_name=name)
+        _record_outreach_history(db, phone=clean_phone, candidate_name=name)
 
         results.append({
             "job_candidate_id": str(jc.id),
@@ -2667,7 +2595,7 @@ def send_pending_outreach_candidates(
         sent_count += 1
 
     return {
-        "total": len(job_candidate_ids),
+        "total": len(unique_ids),
         "sent": sent_count,
         "failed": failed_count,
         "skipped": skipped_count,

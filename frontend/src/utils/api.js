@@ -732,19 +732,19 @@ export const sendNaukriOutreach = async ({ jobId, candidates, companyName, autom
   return res.json();
 };
 
-export const getPendingOutreach = async () => {
-  const res = await fetch(`${API_BASE_URL}/outreach/pending`, {
+const getOutreachQueue = async (queue) => {
+  const res = await fetch(`${API_BASE_URL}/outreach/${queue}`, {
     method: "GET",
     headers: getHeaders(),
   });
   if (!res.ok) {
-    throw new Error(await getErrorMessage(res, "Failed to fetch pending candidates."));
+    throw new Error(await getErrorMessage(res, `Failed to fetch ${queue} candidates.`));
   }
   return res.json();
 };
 
-export const sendPendingOutreach = async (jobCandidateIds) => {
-  const res = await fetch(`${API_BASE_URL}/outreach/send-pending`, {
+const sendQueuedOutreach = async (action, jobCandidateIds) => {
+  const res = await fetch(`${API_BASE_URL}/outreach/${action}`, {
     method: "POST",
     headers: {
       ...getHeaders(),
@@ -758,7 +758,10 @@ export const sendPendingOutreach = async (jobCandidateIds) => {
   return res.json();
 };
 
-
+export const getPendingOutreach = () => getOutreachQueue("pending");
+export const getFailedOutreach = () => getOutreachQueue("failed");
+export const sendPendingOutreach = (ids) => sendQueuedOutreach("send-pending", ids);
+export const retryFailedOutreach = (ids) => sendQueuedOutreach("retry-failed", ids);
 
 // --------------------------------------------------
 // WHATSAPP INTEGRATION GATEWAY

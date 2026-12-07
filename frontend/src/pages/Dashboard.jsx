@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
+import CandidateSearch from '../components/CandidateSearch';
 import { getUserDashboard } from '../utils/api';
 
 const REFRESH_INTERVAL_MS = 30000;
@@ -8,6 +9,7 @@ const REFRESH_INTERVAL_MS = 30000;
 export default function Dashboard() {
   const navigate = useNavigate();
   const [dashboardData, setDashboardData] = useState(null);
+  const [candidateSearch, setCandidateSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [showApiModal, setShowApiModal] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
@@ -57,7 +59,10 @@ export default function Dashboard() {
   const failed = metrics.failed ?? 0;
   const skipped = metrics.skipped ?? metrics.invalid_phone ?? 0;
 
-  const candidatesList = dashboardData?.recent_candidates || [];
+  const candidateQuery = candidateSearch.trim().toLowerCase();
+  const candidatesList = (dashboardData?.recent_candidates || []).filter(candidate =>
+    (candidate.name || '').toLowerCase().includes(candidateQuery)
+  );
 
   const sampleCurl = `curl -X POST "http://localhost:8000/api/outreach/send-array" \\
   -H "Content-Type: application/json" \\
@@ -82,6 +87,8 @@ export default function Dashboard() {
 
   const getDeliveryBadge = (status) => {
     const s = (status || 'DELIVERED').toUpperCase();
+    if (s === 'SENT') return <span className="text-xs text-sky-300">Sent</span>;
+    if (s === 'NOT_ATTEMPTED') return <span className="text-xs text-slate-400">Not attempted</span>;
     if (s === 'FAILED') {
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-2.5 py-1 text-xs font-bold text-rose-400 ring-1 ring-rose-500/30 shadow-[0_0_10px_rgba(244,63,94,0.15)]">
@@ -123,6 +130,9 @@ export default function Dashboard() {
   };
 
   const getStatusBadge = (status, deliveryStatus) => {
+    if (deliveryStatus === 'NOT_ATTEMPTED') {
+      return <span className="text-xs text-slate-400">{status === 'PENDING_OUTREACH' ? 'Pending Outreach' : 'No response'}</span>;
+    }
     if (deliveryStatus === 'FAILED' || status === 'FAILED' || status === 'FAILED_SEND') {
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/15 px-3 py-1 text-xs font-bold text-red-400 ring-1 ring-red-500/30">
@@ -380,15 +390,18 @@ export default function Dashboard() {
                 </div>
               </div>
 
+              <CandidateSearch value={candidateSearch} onChange={setCandidateSearch} className="mb-5 max-w-sm" />
+
               <div className="overflow-auto max-h-[500px] custom-scrollbar pb-2 pr-1 relative">
                 <table className="w-full min-w-[960px] text-left border-collapse">
                   <thead className="sticky top-0 bg-[#0B1121] z-10 before:absolute before:inset-0 before:bg-slate-900/50 before:-z-10 before:backdrop-blur-md">
                     <tr className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                      <th className="pb-4 pt-4 pl-3 pr-4 border-b border-slate-700">Req ID</th>
+                      <th className="pb-4 pt-4 pl-3 pr-4 border-b border-slate-700 whitespace-nowrap">Requisition ID</th>
                       <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Candidate</th>
                       <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Role</th>
                       <th className="pb-4 pt-4 pr-4 border-b border-slate-700">WhatsApp</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Delivery</th>
+                      <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Attempts</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Response Status</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Interview Slot / Link</th>
                       <th className="pb-4 pt-4 pr-3 text-right border-b border-slate-700">Action</th>
@@ -397,7 +410,7 @@ export default function Dashboard() {
                   <tbody className="text-sm">
                     {loading ? (
                       <tr>
-                        <td colSpan="8" className="py-12 text-center text-slate-400">
+                        <td colSpan="9" className="py-12 text-center text-slate-400">
                           <div className="flex justify-center items-center">
                             <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-brand"></div>
                           </div>
@@ -419,6 +432,11 @@ export default function Dashboard() {
                         </td>
                         <td className="py-4">
                           {getDeliveryBadge(cand.delivery_status)}
+                        </td>
+                        <td className="py-4 pr-4 text-xs text-slate-300 min-w-28">
+                          {cand.outreach_attempts?.length
+                            ? cand.outreach_attempts.map(status => status.charAt(0) + status.slice(1).toLowerCase()).join(' \u2192 ')
+                            : 'Not attempted'}
                         </td>
                         <td className="py-4">
                           {getStatusBadge(cand.status, cand.delivery_status)}
@@ -460,9 +478,15 @@ export default function Dashboard() {
                           )}
                         </td>
                       </tr>
-                    )) : (
+                    )) : candidateQuery ? (
                       <tr>
-                        <td colSpan="8" className="py-12 text-center text-slate-400">
+                        <td colSpan="9" className="py-12 text-center text-slate-400">
+                          No candidates match your search.
+                        </td>
+                      </tr>
+                    ) : (
+                      <tr>
+                        <td colSpan="9" className="py-12 text-center text-slate-400">
                           <div className="max-w-md mx-auto">
                             <p className="font-semibold text-white">No outreach invitations sent yet</p>
                             <p className="text-xs text-slate-400 mt-1">

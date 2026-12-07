@@ -26,7 +26,8 @@ function App() {
       <Route path="/job-descriptions" element={<Navigate to="/dashboard" replace />} />
       <Route path="/outreach" element={<Outreach />} />
       <Route path="/outreach/send" element={<OutreachSend />} />
-      <Route path="/outreach/pending" element={<PendingOutreach />} />
+      <Route path="/outreach/pending" element={<PendingOutreach key="pending" />} />
+      <Route path="/outreach/failed" element={<PendingOutreach key="failed" failed />} />
       <Route path="/schedule/:candidateId" element={<ScheduleInterview />} />
       <Route path="/reschedule/:token" element={<Reschedule />} />
       <Route path="/requisitions/:vereq/matches" element={<TopCandidates />} />

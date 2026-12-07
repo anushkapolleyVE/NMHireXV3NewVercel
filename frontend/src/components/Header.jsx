@@ -18,6 +18,7 @@ export default function Header({ showNav = true }) {
     { name: 'Dashboard', path: '/dashboard' },
     { name: 'Send Outreach', path: '/outreach/send' },
     { name: 'Pending Outreach', path: '/outreach/pending' },
+    { name: 'Failed Outreach', path: '/outreach/failed' },
     { name: 'Outreach Responses', path: '/outreach' },
     { name: 'Candidates', path: '/candidates' },
     { name: 'Contact History', path: '/contact-history' },

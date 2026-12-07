@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Header from '../components/Header';
-import { getPendingOutreach, sendPendingOutreach } from '../utils/api';
+import CandidateSearch from '../components/CandidateSearch';
+import { getPendingOutreach, sendPendingOutreach, getFailedOutreach, retryFailedOutreach } from '../utils/api';
 
 // Official WhatsApp Logo SVG
 const WhatsAppIcon = ({ className = "w-5 h-5" }) => (
@@ -15,40 +16,58 @@ const WhatsAppIcon = ({ className = "w-5 h-5" }) => (
   </svg>
 );
      
-export default function PendingOutreach() {     
+export default function PendingOutreach({ failed = false }) {
   const [candidates, setCandidates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedIds, setSelectedIds] = useState(new Set())  
+  const [selectedIds, setSelectedIds] = useState(new Set());
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState(null);
+  const requestVersion = useRef(0);
 
-  const fetchCandidates = async () => {
-    try {
+  const queueName = failed ? "Failed Outreach" : "Pending Outreach";
+
+  const fetchCandidates = useCallback(async ({ background = false } = {}) => {
+    const version = ++requestVersion.current;
+    if (!background) {
       setLoading(true);
       setError('');
-      const data = await getPendingOutreach();
+    }
+    try {
+      const data = await (failed ? getFailedOutreach() : getPendingOutreach());
+      if (version !== requestVersion.current) return;
       const list = Array.isArray(data) ? data : (data?.data || []);
       setCandidates(list);
-      // Clear selection of items no longer present
-      setSelectedIds(new Set());
+      const availableIds = new Set(list.map(candidate => candidate.job_candidate_id));
+      setSelectedIds(current => new Set([...current].filter(id => availableIds.has(id))));
     } catch (err) {
-      console.error('Failed to fetch pending outreach', err);
-      setError(err.message || 'Failed to load pending outreach queue.');
+      if (!background && version === requestVersion.current) {
+        setError(err.message || `Failed to load ${queueName.toLowerCase()} queue.`);
+      }
     } finally {
-      setLoading(false);
+      if (!background && version === requestVersion.current) setLoading(false);
     }
-  };
+  }, [failed, queueName]);
 
   useEffect(() => {
     fetchCandidates();
-  }, []);
+    return () => { requestVersion.current += 1; };
+  }, [fetchCandidates]);
+
+  useEffect(() => {
+    if (!failed || sending || loading) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) fetchCandidates({ background: true });
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [failed, sending, loading, fetchCandidates]);
 
   const filteredCandidates = useMemo(() => {
     if (!searchTerm.trim()) return candidates;
-    const q = searchTerm.toLowerCase();
+    const q = searchTerm.trim().toLowerCase();
     return candidates.filter(c =>
+      (c.requisition_id && String(c.requisition_id).toLowerCase().includes(q)) ||
       (c.name && c.name.toLowerCase().includes(q)) ||
       (c.phone && c.phone.toLowerCase().includes(q)) ||
       (c.role && c.role.toLowerCase().includes(q)) ||
@@ -63,13 +82,14 @@ export default function PendingOutreach() {
     filteredCandidates.every(c => selectedIds.has(c.job_candidate_id));
 
   const toggleSelectAll = () => {
-    if (isAllSelected) {
-      setSelectedIds(new Set());
-    } else {
-      const next = new Set(selectedIds);
-      filteredCandidates.forEach(c => next.add(c.job_candidate_id));
-      setSelectedIds(next);
-    }
+    setSelectedIds(current => {
+      const next = new Set(current);
+      filteredCandidates.forEach(candidate => {
+        if (isAllSelected) next.delete(candidate.job_candidate_id);
+        else next.add(candidate.job_candidate_id);
+      });
+      return next;
+    });
   };
 
   const toggleSelectOne = (jcId) => {
@@ -86,12 +106,13 @@ export default function PendingOutreach() {
     const idsToSend = targetIds || Array.from(selectedIds);
     if (idsToSend.length === 0) return;
 
+    requestVersion.current += 1;
     setSending(true);
     setSendResult(null);
     setError('');
 
     try {
-      const res = await sendPendingOutreach(idsToSend);
+      const res = await (failed ? retryFailedOutreach(idsToSend) : sendPendingOutreach(idsToSend));
       const resData = res.data ?? res;
       setSendResult({
         total: idsToSend.length,
@@ -103,6 +124,7 @@ export default function PendingOutreach() {
       // Refetch queue to remove successfully contacted candidates
       await fetchCandidates();
     } catch (err) {
+      await fetchCandidates();
       setError(err.message || 'Failed to send WhatsApp messages.');
     } finally {
       setSending(false);
@@ -135,16 +157,23 @@ export default function PendingOutreach() {
                 <WhatsAppIcon className="w-5 h-5" />
               </div>
               <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-                Pending Outreach
+                {queueName}
               </h1>
             </div>
             <p className="text-slate-400 text-sm leading-relaxed max-w-2xl">
-              Candidates added with manual review (<code className="text-amber-400">automate: &quot;no&quot;</code>).
-              Select candidate(s) and click the WhatsApp button to trigger their initial interview outreach message.
+              {failed
+                ? 'Retry WhatsApp outreach for candidates whose previous attempt failed.'
+                : 'Select candidates awaiting manual review to send their initial WhatsApp outreach.'}
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to={failed ? "/outreach/pending" : "/outreach/failed"}
+              className="rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white px-4 py-2.5 text-xs font-bold transition-all ring-1 ring-slate-700"
+            >
+              {failed ? 'Pending Outreach' : 'Failed Outreach'}
+            </Link>
             <Link
               to="/outreach/send"
               className="rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white px-4 py-2.5 text-xs font-bold transition-all ring-1 ring-slate-700 flex items-center gap-2"
@@ -181,13 +210,13 @@ export default function PendingOutreach() {
               </div>
               <div>
                 <h4 className="text-sm font-bold text-emerald-300">
-                  WhatsApp Outreach Sent Successfully
+                  WhatsApp Outreach Results
                 </h4>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  Delivered to <strong className="text-emerald-400">{sendResult.sent}</strong> candidate{sendResult.sent > 1 ? 's' : ''}.
+                  Delivered to <strong className="text-emerald-400">{sendResult.sent}</strong> candidate{sendResult.sent !== 1 ? 's' : ''}.
                   {sendResult.failed > 0 && ` (${sendResult.failed} failed)`}
                   {sendResult.skipped > 0 && ` (${sendResult.skipped} skipped)`}
-                  {' '}Candidates have been moved to Contacted. Responses will appear in Outreach Responses.
+
                 </p>
               </div>
             </div>
@@ -203,25 +232,15 @@ export default function PendingOutreach() {
         {/* Action Bar & Search */}
         <div className="glass-dark rounded-2xl p-4 sm:p-5 mb-6 border border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 animate-slide-up opacity-0-init animate-delay-200">
           <div className="flex items-center gap-3 flex-1">
-            <div className="relative flex-1 max-w-md">
-              <input
-                type="text"
-                placeholder="Search by name, phone, role or company…"
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white pl-10 pr-4 py-2.5 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#25D366]/50"
-              />
-              <svg
-                className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-            </div>
+            <CandidateSearch
+              value={searchTerm}
+              onChange={setSearchTerm}
+              placeholder="Search by candidate name, requisition ID, phone, role or company"
+              className="max-w-md flex-1"
+            />
             <button
-              onClick={fetchCandidates}
+              onClick={() => fetchCandidates()}
+              disabled={sending}
               title="Refresh queue"
               className="rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white p-2.5 ring-1 ring-slate-700 transition-all"
             >
@@ -232,17 +251,27 @@ export default function PendingOutreach() {
           </div>
 
           {/* Action Trigger Button */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {failed && (
+              <button
+                type="button"
+                onClick={() => handleSendSelected(candidates.map(candidate => candidate.job_candidate_id))}
+                disabled={loading || sending || candidates.length === 0}
+                className="rounded-xl bg-slate-800 hover:bg-slate-700 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+              >
+                Retry All ({candidates.length})
+              </button>
+            )}
             <div className="text-right hidden sm:block">
               <p className="text-xs text-slate-400 font-semibold">
-                <strong className="text-white">{selectedIds.size}</strong> of {filteredCandidates.length} selected
+                <strong className="text-white">{selectedIds.size}</strong> of {candidates.length} selected
               </p>
             </div>
 
             <button
               id="send-whatsapp-batch-btn"
               onClick={() => handleSendSelected()}
-              disabled={selectedIds.size === 0 || sending}
+              disabled={selectedIds.size === 0 || sending || loading}
               className={`rounded-2xl px-6 py-2.5 text-sm font-bold text-white shadow-lg flex items-center gap-2.5 transition-all ${
                 selectedIds.size > 0 && !sending
                   ? 'bg-[#25D366] hover:bg-[#20ba59] shadow-[#25D366]/30 hover:scale-[1.02] cursor-pointer'
@@ -261,7 +290,7 @@ export default function PendingOutreach() {
                 <>
                   <WhatsAppIcon className="w-5 h-5 text-white" />
                   <span>
-                    Send WhatsApp Outreach {selectedIds.size > 0 ? `(${selectedIds.size})` : ''}
+                    {failed ? 'Retry WhatsApp Outreach' : 'Send WhatsApp Outreach'} {selectedIds.size > 0 ? `(${selectedIds.size})` : ''}
                   </span>
                 </>
               )}
@@ -282,7 +311,7 @@ export default function PendingOutreach() {
                   className="size-4 rounded bg-slate-900 border-slate-700 text-[#25D366] focus:ring-[#25D366]/50 cursor-pointer"
                 />
                 <span className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                  Select All
+                  {searchTerm.trim() ? "Select Matches" : "Select All"}
                 </span>
               </label>
               {selectedIds.size > 0 && (
@@ -297,7 +326,7 @@ export default function PendingOutreach() {
 
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">
-                Pending Queue: {filteredCandidates.length}
+                {queueName} ({filteredCandidates.length})
               </span>
             </div>
           </div>
@@ -313,12 +342,12 @@ export default function PendingOutreach() {
                 <WhatsAppIcon className="size-7 opacity-50" />
               </div>
               <h3 className="text-base font-bold text-white mb-1">
-                {searchTerm ? 'No matching candidates found' : 'No Candidates in Pending Queue'}
+                {searchTerm ? 'No matching candidates found' : failed ? "No failed outreach" : "No pending outreach"}
               </h3>
               <p className="text-xs text-slate-400 max-w-sm mx-auto mb-6">
                 {searchTerm
-                  ? 'Try searching with a different candidate name, role, phone or company.'
-                  : 'All shortlisted candidates have been contacted. When you add candidates with automate: "no", they will appear here.'}
+                  ? 'Try a different candidate name, requisition ID, phone, role or company.'
+                  : failed ? 'Candidates with failed WhatsApp outreach will appear here.' : 'Candidates queued for manual outreach will appear here.'}
               </p>
               <Link
                 to="/outreach/send"
@@ -333,11 +362,13 @@ export default function PendingOutreach() {
                 <thead>
                   <tr className="text-xs font-bold uppercase tracking-widest text-slate-500 border-b border-slate-800">
                     <th className="px-4 py-3.5 text-left w-12" />
+                    <th className="px-4 py-3.5 text-left whitespace-nowrap">Requisition ID</th>
                     <th className="px-4 py-3.5 text-left min-w-[180px]">Candidate & Role</th>
                     <th className="px-4 py-3.5 text-left min-w-[140px]">Phone Number</th>
                     <th className="px-4 py-3.5 text-left min-w-[160px]">Email</th>
                     <th className="px-4 py-3.5 text-left min-w-[150px]">Company & Exp</th>
                     <th className="px-4 py-3.5 text-left w-36">Status</th>
+                    {failed && <th className="px-4 py-3.5 text-left">Attempts</th>}
                     <th className="px-4 py-3.5 text-right w-24">Action</th>
                   </tr>
                 </thead>
@@ -360,6 +391,10 @@ export default function PendingOutreach() {
                             onChange={() => toggleSelectOne(candidate.job_candidate_id)}
                             className="size-4 rounded bg-slate-900 border-slate-700 text-[#25D366] focus:ring-[#25D366]/50 cursor-pointer"
                           />
+                        </td>
+
+                        <td className="px-4 py-3.5 font-mono text-xs text-slate-300 whitespace-nowrap">
+                          {candidate.requisition_id || '—'}
                         </td>
 
                         {/* Name & Role */}
@@ -400,11 +435,16 @@ export default function PendingOutreach() {
 
                         {/* Status Badge */}
                         <td className="px-4 py-3.5">
-                          <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-300 ring-1 ring-amber-500/30">
-                            <span className="size-1.5 rounded-full bg-amber-400" />
-                            Pending Outreach
+                          <span className={`inline-flex rounded-xl px-3 py-1 text-xs font-bold ring-1 ${failed
+                            ? 'bg-rose-500/10 text-rose-300 ring-rose-500/30'
+                            : 'bg-amber-500/10 text-amber-300 ring-amber-500/30'}`}>
+                            {queueName}
                           </span>
                         </td>
+
+                        {failed && (
+                          <td className="px-4 py-3.5 text-slate-300">{candidate.attempt_count}</td>
+                        )}
 
                         {/* Direct WhatsApp Send Button */}
                         <td className="px-4 py-3.5 text-right" onClick={e => e.stopPropagation()}>
@@ -412,7 +452,7 @@ export default function PendingOutreach() {
                             type="button"
                             onClick={() => handleSendSingle(candidate.job_candidate_id)}
                             disabled={sending}
-                            title={`Send WhatsApp message to ${candidate.name}`}
+                            aria-label={`${failed ? "Retry" : "Send"} WhatsApp outreach for ${candidate.name}`}
                             className="inline-flex items-center justify-center size-9 rounded-xl bg-[#25D366]/10 hover:bg-[#25D366] text-[#25D366] hover:text-white ring-1 ring-[#25D366]/30 hover:ring-[#25D366] transition-all group/btn shadow-sm"
                           >
                             <WhatsAppIcon className="size-4" />

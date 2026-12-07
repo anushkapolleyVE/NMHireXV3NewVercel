@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 from .database import SessionLocal
 from .models import JobCandidate, Candidate, CandidateContact
-from .tools_function import _send_whatsapp_text_message
+from .tools_function import _outreach_attempts, _send_whatsapp_text_message, _template_delivery_status
 from .config import settings
 
 
@@ -80,7 +80,10 @@ def check_interview_reminders():
             JobCandidate.interview_scheduled_at.isnot(None),
         ).all()
 
+        attempts_by_candidate = _outreach_attempts(db, [jc.id for jc in candidates])
         for jc in candidates:
+            if _template_delivery_status(attempts_by_candidate.get(jc.id, []), jc.recruitment_status) == "FAILED":
+                continue
             candidate = db.get(Candidate, jc.candidate_id)
             if not candidate or not candidate.phone:
                 continue
