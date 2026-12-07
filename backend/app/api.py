@@ -1726,6 +1726,7 @@ This module exposes the complete FastAPI REST routing surface for NM-HireX:
 7. Gateway Integration Endpoints (`/api/gateway/*`): Proxy endpoints for external integration gateway APIs.
 """
 
+import secrets
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -1751,6 +1752,7 @@ from .auth import (
     create_access_token,
     get_current_user,
     hash_password,
+    require_admin,
     verify_password,
 )
 from .config import settings
@@ -1758,6 +1760,7 @@ from .database import get_db
 from .models import Job, JobCandidate, User
 from .tools_function import (
     _find_matching_candidates,
+    add_recruiter_update,
     get_job_candidates,
     get_outreach_candidates,
     get_user_dashboard,
@@ -2320,6 +2323,28 @@ def api_user_dashboard(
     return get_user_dashboard(db, user.id)
 
 
+class RecruiterUpdateRequest(BaseModel):
+    """Payload for a recruiter's task update on one candidate."""
+    status: str = Field(default="", description="Update chosen from the dropdown.")
+    note: str = Field(default="", description="Free-text update written by the recruiter.")
+
+
+@router.post("/user/job-candidates/{job_candidate_id}/updates")
+def api_add_recruiter_update(
+    job_candidate_id: UUID,
+    req: RecruiterUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Save a recruiter's task update for a candidate; admins see it on their dashboard."""
+    try:
+        return add_recruiter_update(db, user, job_candidate_id, req.status, req.note)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.get("/user/outreach")
 def api_user_outreach(
     candidate_id: UUID | None = None,
@@ -2793,7 +2818,8 @@ async def api_send_outreach_endpoint(
             user = User(
                 name="NM-HireX Admin",
                 email="admin@nmhirex.com",
-                password_hash=hash_password("Admin@123456"),
+                # Placeholder owner only: random password, nobody can log in with it
+                password_hash=hash_password(secrets.token_urlsafe(32)),
                 role="ADMIN",
                 status="APPROVED",
                 is_active=True,
@@ -2993,7 +3019,7 @@ def _handle_gateway_exception(exc: Exception):
     )
 
 
-@router.post("/gateway/schedules")
+@router.post("/gateway/schedules", dependencies=[Depends(require_admin)])
 def api_post_gateway_schedules(filters: dict = Body(default={})):
     """Retrieve scheduled interviews from WhatsApp Gateway via POST filter body.
 
@@ -3006,7 +3032,7 @@ def api_post_gateway_schedules(filters: dict = Body(default={})):
         _handle_gateway_exception(exc)
 
 
-@router.get("/gateway/schedules")
+@router.get("/gateway/schedules", dependencies=[Depends(require_admin)])
 def api_get_gateway_schedules(
     page: int = Query(1, description="Page index."),
     pageSize: int = Query(50, description="Items per page."),
@@ -3057,7 +3083,7 @@ def api_get_gateway_schedules(
         _handle_gateway_exception(exc)
 
 
-@router.post("/gateway/interview-results")
+@router.post("/gateway/interview-results", dependencies=[Depends(require_admin)])
 def api_post_gateway_interview_results(filters: dict = Body(default={})):
     """Retrieve candidate interview assessment results from WhatsApp Gateway via POST body.
 
@@ -3070,7 +3096,7 @@ def api_post_gateway_interview_results(filters: dict = Body(default={})):
         _handle_gateway_exception(exc)
 
 
-@router.get("/gateway/interview-results")
+@router.get("/gateway/interview-results", dependencies=[Depends(require_admin)])
 def api_get_gateway_interview_results(
     page: int = Query(1, description="Page index."),
     pageSize: int = Query(50, description="Items per page."),
@@ -3125,7 +3151,7 @@ def api_get_gateway_interview_results(
         _handle_gateway_exception(exc)
 
 
-@router.get("/gateway/interviews-joined")
+@router.get("/gateway/interviews-joined", dependencies=[Depends(require_admin)])
 def api_get_gateway_joined_interviews(
     startDate: str | None = Query(None, description="Start date filter."),
     endDate: str | None = Query(None, description="End date filter."),
@@ -3336,7 +3362,7 @@ class CandidateDeleteRequest(BaseModel):
 
 
 
-@router.get("/contact-history/suggestions")
+@router.get("/contact-history/suggestions", dependencies=[Depends(require_admin)])
 def api_contact_history_suggestions(
     q: str = Query(..., min_length=1, description="Phone digits or name prefix for autocomplete suggestions."),
     limit: int = Query(12, ge=1, le=50, description="Max suggestions to return."),
@@ -3353,7 +3379,7 @@ def api_contact_history_suggestions(
     }
 
 
-@router.post("/contact-history/lookup")
+@router.post("/contact-history/lookup", dependencies=[Depends(require_admin)])
 def api_contact_history_lookup(
     req: PhoneLookupRequest,
     db: Session = Depends(get_db),
@@ -3372,7 +3398,7 @@ def api_contact_history_lookup(
     }
 
 
-@router.post("/contact-history/reset")
+@router.post("/contact-history/reset", dependencies=[Depends(require_admin)])
 def api_contact_history_reset(
     req: PhoneResetRequest,
     db: Session = Depends(get_db),
@@ -3399,7 +3425,7 @@ def api_contact_history_reset(
         raise HTTPException(status_code=500, detail=f"Failed to reset contact history: {str(exc)}")
 
 
-@router.post("/contact-history/delete-candidate")
+@router.post("/contact-history/delete-candidate", dependencies=[Depends(require_admin)])
 def api_contact_history_delete_candidate(
     req: CandidateDeleteRequest,
     db: Session = Depends(get_db),
@@ -3422,7 +3448,7 @@ def api_contact_history_delete_candidate(
 
 
 
-@router.get("/contact-history/history")
+@router.get("/contact-history/history", dependencies=[Depends(require_admin)])
 def api_contact_history_list(
     limit: int = Query(50, ge=1, le=200, description="Max history records to return."),
     db: Session = Depends(get_db),
@@ -3435,7 +3461,7 @@ def api_contact_history_list(
     }
 
 
-@router.delete("/contact-history/history/{identifier}")
+@router.delete("/contact-history/history/{identifier}", dependencies=[Depends(require_admin)])
 def api_contact_history_delete(
     identifier: str,
     db: Session = Depends(get_db),
@@ -3451,7 +3477,7 @@ def api_contact_history_delete(
     }
 
 
-@router.delete("/contact-history/history")
+@router.delete("/contact-history/history", dependencies=[Depends(require_admin)])
 def api_contact_history_clear_all(
     db: Session = Depends(get_db),
 ):

@@ -1,12 +1,14 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 
 export default function Header({ showNav = true }) {
   const location = useLocation();
+  const navigate = useNavigate();
+  const isAdmin = sessionStorage.getItem('userRole') === 'ADMIN';
   const [userName, setUserName] = useState('User');
 
   useEffect(() => {
-    const name = localStorage.getItem('userName');
+    const name = sessionStorage.getItem('userName');
     if (name) {
       setUserName(name);
     }
@@ -21,9 +23,15 @@ export default function Header({ showNav = true }) {
     { name: 'Failed Outreach', path: '/outreach/failed' },
     { name: 'Outreach Responses', path: '/outreach' },
     { name: 'Candidates', path: '/candidates' },
-    { name: 'Contact History', path: '/contact-history' },
-    { name: 'WhatsApp Gateway', path: '/whatsapp-gateway' },
-  ];
+    { name: 'Updates', path: '/updates' },
+    { name: 'Contact History', path: '/contact-history', adminOnly: true },
+    { name: 'WhatsApp Gateway', path: '/whatsapp-gateway', adminOnly: true },
+  ].filter((item) => isAdmin || !item.adminOnly);
+
+  const handleSignOut = () => {
+    ['accessToken', 'userId', 'userName', 'userEmail', 'userRole'].forEach((key) => sessionStorage.removeItem(key));
+    navigate('/');
+  };
 
 
   return (
@@ -38,7 +46,7 @@ export default function Header({ showNav = true }) {
               NM-HireX
             </span>
             <span className="hidden rounded-full bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-300 ring-1 ring-slate-700 sm:inline">
-              Recruiter OS
+              {showNav && isAdmin ? 'Admin' : 'Recruiter OS'}
             </span>
           </Link>
 
@@ -69,9 +77,9 @@ export default function Header({ showNav = true }) {
                   </span>
                   <span className="text-sm font-semibold text-white">{userName}</span>
                 </div>
-                <Link to="/" className="rounded-xl bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-300 ring-1 ring-slate-700 hover:text-white hover:bg-slate-700 transition-all">
+                <button type="button" onClick={handleSignOut} className="rounded-xl bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-300 ring-1 ring-slate-700 hover:text-white hover:bg-slate-700 transition-all">
                   Sign out
-                </Link>
+                </button>
               </>
             ) : (
               <div className="flex items-center gap-2.5 rounded-full bg-slate-800/80 px-3 py-1.5 ring-1 ring-slate-700">

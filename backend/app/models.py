@@ -403,6 +403,44 @@ class CandidateContact(Base):
 
 
 # ============================================================
+# 5b. RECRUITER_UPDATES (Recruiter task updates per candidate, visible to admins)
+# ============================================================
+class RecruiterUpdate(Base):
+    """One task update a recruiter wrote for a candidate-job record.
+
+    Every save adds a row, so the full history is kept; the dashboard shows the latest.
+    Kept in its own table so saving an update does not change `job_candidates.updated_at`,
+    which decides which job an incoming WhatsApp reply is matched to.
+    """
+    __tablename__ = "recruiter_updates"
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4,
+        doc="Primary key UUID for this update."
+    )
+    job_candidate_id: Mapped[UUID] = mapped_column(
+        ForeignKey("job_candidates.id", ondelete="CASCADE"), nullable=False, index=True,
+        doc="Candidate-job record this update is about."
+    )
+    user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True,
+        doc="Recruiter who wrote the update."
+    )
+    status: Mapped[str | None] = mapped_column(
+        String(100),
+        doc="Update chosen from the dropdown (e.g. 'Interview done')."
+    )
+    note: Mapped[str | None] = mapped_column(
+        Text,
+        doc="Free-text update written by the recruiter."
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False), default=ist_now, index=True,
+        doc="Timestamp when the update was saved (IST)."
+    )
+
+
+# ============================================================
 # 6. RESET_PHONE_HISTORY (Persistent History for Contact History Manager)
 # ============================================================
 class ResetPhoneHistory(Base):

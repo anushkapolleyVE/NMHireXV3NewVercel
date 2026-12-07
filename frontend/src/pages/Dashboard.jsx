@@ -2,9 +2,12 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import CandidateSearch from '../components/CandidateSearch';
+import RecruiterUpdateCell, { RecruiterUpdateText } from '../components/RecruiterUpdateCell';
+import { formatUpdateTime } from '../utils/recruiterUpdates';
 import { getUserDashboard } from '../utils/api';
 
 const REFRESH_INTERVAL_MS = 30000;
+const isAdmin = () => sessionStorage.getItem('userRole') === 'ADMIN';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -13,6 +16,18 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [showApiModal, setShowApiModal] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
+  const adminView = isAdmin();
+  const tableColumns = adminView ? 11 : 10;
+
+  // Show a just-saved recruiter update straight away, without waiting for the next refresh
+  const handleUpdateSaved = (jobCandidateId, update) => {
+    setDashboardData(prev => prev && {
+      ...prev,
+      recent_candidates: (prev.recent_candidates || []).map(row =>
+        row.job_candidate_id === jobCandidateId ? { ...row, recruiter_update: update } : row
+      ),
+    });
+  };
 
   useEffect(() => {
     let active = true;
@@ -61,7 +76,8 @@ export default function Dashboard() {
 
   const candidateQuery = candidateSearch.trim().toLowerCase();
   const candidatesList = (dashboardData?.recent_candidates || []).filter(candidate =>
-    (candidate.name || '').toLowerCase().includes(candidateQuery)
+    [candidate.name, candidate.recruiter_update?.updated_by, candidate.recruiter_update?.status, candidate.recruiter_update?.note]
+      .some(value => (value || '').toLowerCase().includes(candidateQuery))
   );
 
   const sampleCurl = `curl -X POST "http://localhost:8000/api/outreach/send-array" \\
@@ -390,10 +406,10 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              <CandidateSearch value={candidateSearch} onChange={setCandidateSearch} className="mb-5 max-w-sm" />
+              <CandidateSearch value={candidateSearch} onChange={setCandidateSearch} placeholder={adminView ? 'Search by candidate, recruiter or update' : 'Search by candidate name or update'} className="mb-5 max-w-sm" />
 
               <div className="overflow-auto max-h-[500px] custom-scrollbar pb-2 pr-1 relative">
-                <table className="w-full min-w-[960px] text-left border-collapse">
+                <table className={`w-full ${adminView ? 'min-w-[1400px]' : 'min-w-[1280px]'} text-left border-collapse`}>
                   <thead className="sticky top-0 bg-[#0B1121] z-10 before:absolute before:inset-0 before:bg-slate-900/50 before:-z-10 before:backdrop-blur-md">
                     <tr className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                       <th className="pb-4 pt-4 pl-3 pr-4 border-b border-slate-700 whitespace-nowrap">Requisition ID</th>
@@ -404,13 +420,15 @@ export default function Dashboard() {
                       <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Attempts</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Response Status</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Interview Slot / Link</th>
+                      <th className="pb-4 pt-4 pl-4 pr-4 border-b border-slate-700">{adminView ? 'Recruiter Update' : 'Update'}</th>
+                      {adminView && <th className="pb-4 pt-4 pr-4 border-b border-slate-700 whitespace-nowrap">Updated By</th>}
                       <th className="pb-4 pt-4 pr-3 text-right border-b border-slate-700">Action</th>
                     </tr>
                   </thead>
                   <tbody className="text-sm">
                     {loading ? (
                       <tr>
-                        <td colSpan="9" className="py-12 text-center text-slate-400">
+                        <td colSpan={tableColumns} className="py-12 text-center text-slate-400">
                           <div className="flex justify-center items-center">
                             <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-brand"></div>
                           </div>
@@ -460,6 +478,29 @@ export default function Dashboard() {
                             <span className="text-slate-500">—</span>
                           )}
                         </td>
+                        <td className="py-4 pl-4 pr-4 align-top">
+                          {adminView ? (
+                            <div className="min-w-[180px]"><RecruiterUpdateText update={cand.recruiter_update} showAuthor={false} /></div>
+                          ) : (
+                            <RecruiterUpdateCell
+                              jobCandidateId={cand.job_candidate_id}
+                              update={cand.recruiter_update}
+                              onSaved={handleUpdateSaved}
+                            />
+                          )}
+                        </td>
+                        {adminView && (
+                          <td className="py-4 pr-4 text-xs whitespace-nowrap">
+                            {cand.recruiter_update ? (
+                              <div>
+                                <p className="font-bold text-white">{cand.recruiter_update.updated_by}</p>
+                                <p className="mt-0.5 text-[11px] text-slate-500">{formatUpdateTime(cand.recruiter_update.updated_at)}</p>
+                              </div>
+                            ) : (
+                              <span className="text-slate-500">—</span>
+                            )}
+                          </td>
+                        )}
                         <td className="py-4 pr-3 text-right rounded-r-lg">
                           {cand.status === 'INTERVIEW_SCHEDULED' ? (
                             <button
@@ -480,13 +521,13 @@ export default function Dashboard() {
                       </tr>
                     )) : candidateQuery ? (
                       <tr>
-                        <td colSpan="9" className="py-12 text-center text-slate-400">
+                        <td colSpan={tableColumns} className="py-12 text-center text-slate-400">
                           No candidates match your search.
                         </td>
                       </tr>
                     ) : (
                       <tr>
-                        <td colSpan="9" className="py-12 text-center text-slate-400">
+                        <td colSpan={tableColumns} className="py-12 text-center text-slate-400">
                           <div className="max-w-md mx-auto">
                             <p className="font-semibold text-white">No outreach invitations sent yet</p>
                             <p className="text-xs text-slate-400 mt-1">

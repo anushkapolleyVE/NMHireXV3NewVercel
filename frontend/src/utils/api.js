@@ -5,15 +5,15 @@
 //   - screening a job
 //   - fetching candidates
 
-//   For now we read it from localStorage.
+//   For now we read it from sessionStorage.
 //   Later we can connect this to your login properly.
 // */
 // const getUserId = () => {
-//   return localStorage.getItem("userId");
+//   return sessionStorage.getItem("userId");
 // };
 
 // const getHeaders = () => {
-//   const token = localStorage.getItem("accessToken");
+//   const token = sessionStorage.getItem("accessToken");
 
 //   return token
 //     ? {
@@ -495,15 +495,15 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:800
   - screening a job
   - fetching candidates
 
-  For now we read it from localStorage.
+  For now we read it from sessionStorage.
   Later we can connect this to your login properly.
 */
 const getUserId = () => {
-  return localStorage.getItem("userId");
+  return sessionStorage.getItem("userId");
 };
 
 const getHeaders = () => {
-  const token = localStorage.getItem("accessToken");
+  const token = sessionStorage.getItem("accessToken");
 
   return token
     ? {
@@ -621,6 +621,18 @@ export const markCandidateContacted = async (jobId, candidateId) => {
   });
   if (!res.ok) throw new Error('Failed to mark contacted');
   return await res.json();
+};
+
+export const saveRecruiterUpdate = async (jobCandidateId, { status = '', note = '' }) => {
+  const response = await fetch(`${API_BASE_URL}/user/job-candidates/${encodeURIComponent(jobCandidateId)}/updates`, {
+    method: 'POST',
+    headers: { ...getHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status, note }),
+  });
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, 'Failed to save update.'));
+  }
+  return response.json();
 };
 
 export const getAllCandidates = async () => {

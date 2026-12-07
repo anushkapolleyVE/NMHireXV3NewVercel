@@ -1,3 +1,4 @@
+import secrets
 import json
 import logging
 import os
@@ -22,6 +23,7 @@ from .models import (
     Candidate,
     JobCandidate,
     CandidateContact,
+    RecruiterUpdate,
 )
 
 WHATSAPP_STAGE_NUMBERS = [
@@ -231,6 +233,81 @@ def has_failed_outreach_template(db: Session, job_candidate: JobCandidate) -> bo
     return _template_delivery_status(attempts, job_candidate.recruitment_status) == "FAILED"
 
 
+RECRUITER_UPDATE_STATUS_MAX = 100
+RECRUITER_UPDATE_NOTE_MAX = 1000
+
+
+def _latest_recruiter_updates(db: Session, job_candidate_ids: list[UUID]) -> dict[UUID, dict]:
+    """Latest recruiter update per candidate-job record, with the recruiter's name."""
+    if not job_candidate_ids:
+        return {}
+    ranked = (
+        select(
+            RecruiterUpdate.job_candidate_id,
+            RecruiterUpdate.user_id,
+            RecruiterUpdate.status,
+            RecruiterUpdate.note,
+            RecruiterUpdate.created_at,
+            func.row_number()
+            .over(
+                partition_by=RecruiterUpdate.job_candidate_id,
+                order_by=(RecruiterUpdate.created_at.desc(), RecruiterUpdate.id.desc()),
+            )
+            .label("rn"),
+        )
+        .where(RecruiterUpdate.job_candidate_id.in_(job_candidate_ids))
+        .subquery()
+    )
+    rows = db.execute(
+        select(ranked, User.name)
+        .outerjoin(User, User.id == ranked.c.user_id)
+        .where(ranked.c.rn == 1)
+    )
+    return {row.job_candidate_id: _recruiter_update_dict(row) for row in rows}
+
+
+def _recruiter_update_dict(row) -> dict:
+    return {
+        "status": row.status or "",
+        "note": row.note or "",
+        "updated_by": row.name or "Unknown recruiter",
+        "updated_by_id": str(row.user_id) if row.user_id else None,
+        "updated_at": row.created_at.strftime("%Y-%m-%dT%H:%M:%S") if row.created_at else None,
+    }
+
+
+def add_recruiter_update(db: Session, user: User, job_candidate_id: UUID, status: str, note: str) -> dict:
+    """Save a recruiter's task update for one candidate-job record and return it."""
+    status = (status or "").strip()
+    note = (note or "").strip()
+    if not status and not note:
+        raise ValueError("Choose an update or write one")
+    if len(status) > RECRUITER_UPDATE_STATUS_MAX:
+        raise ValueError(f"Update must be at most {RECRUITER_UPDATE_STATUS_MAX} characters")
+    if len(note) > RECRUITER_UPDATE_NOTE_MAX:
+        raise ValueError(f"Note must be at most {RECRUITER_UPDATE_NOTE_MAX} characters")
+    if not db.get(JobCandidate, job_candidate_id):
+        raise LookupError("Candidate not found")
+
+    update = RecruiterUpdate(
+        job_candidate_id=job_candidate_id,
+        user_id=user.id,
+        status=status or None,
+        note=note or None,
+    )
+    db.add(update)
+    db.commit()
+    db.refresh(update)
+    return {
+        "job_candidate_id": str(job_candidate_id),
+        "status": update.status or "",
+        "note": update.note or "",
+        "updated_by": user.name,
+        "updated_by_id": str(user.id),
+        "updated_at": update.created_at.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+
+
 def get_user_dashboard(db: Session, user_id: UUID) -> dict:
     user = db.get(User, user_id)
     if not user:
@@ -244,6 +321,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
 
     all_jc = db.execute(q.order_by(JobCandidate.updated_at.desc(), JobCandidate.id)).all()
     attempts_by_candidate = _outreach_attempts(db, [jc.id for jc, _, _ in all_jc])
+    recruiter_updates = _latest_recruiter_updates(db, [jc.id for jc, _, _ in all_jc])
 
     # Imported jobs can share the same requisition ID. Keep the row with outreach
     # activity so its status, attempt history, and response link point to the same record.
@@ -337,6 +415,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
             "outreach_attempts": attempts,
             "interview_scheduled_at": scheduled_str,
             "interview_link": jc.interview_link,
+            "recruiter_update": recruiter_updates.get(jc.id),
             "updated_at": jc.updated_at.isoformat() if jc.updated_at else None,
         }))
 
@@ -2211,7 +2290,8 @@ def send_naukri_outreach_array(
                         u = User(
                             name="NM-HireX Admin",
                             email="admin@nmhirex.com",
-                            password_hash=hash_password("Admin@123456"),
+                            # Placeholder owner only: random password, nobody can log in with it
+                            password_hash=hash_password(secrets.token_urlsafe(32)),
                             role="ADMIN",
                             status="APPROVED",
                             is_active=True,

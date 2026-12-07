@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from .api import router
+from .auth import ensure_admin_user
 from .config import settings
 from .database import engine, ensure_ist_datetime_columns
 from .models import Base
@@ -29,6 +30,7 @@ async def lifespan(app: FastAPI):
                 )
             )
     ensure_ist_datetime_columns()
+    ensure_admin_user()
 
     async def run_scheduler():
         while True:

@@ -15,10 +15,11 @@ import bcrypt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .database import get_db
+from .database import SessionLocal, get_db
 from .models import User
 
 # OAuth2 password bearer scheme that extracts Bearer token from the 'Authorization' header.
@@ -165,3 +166,47 @@ def get_current_user(
         )
 
     return user
+
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    """FastAPI dependency that only lets ADMIN users through (403 for everyone else)."""
+    if (user.role or "").upper() != "ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
+        )
+    return user
+
+
+def ensure_admin_user() -> None:
+    """Create or update the admin login from ADMIN_EMAIL / ADMIN_PASSWORD at startup.
+
+    Does nothing when either setting is empty. If the account exists it is made an
+    active ADMIN and its password is reset to ADMIN_PASSWORD, so changing the setting
+    and restarting changes the admin password.
+    """
+    email = (settings.ADMIN_EMAIL or "").strip().lower()
+    password = settings.ADMIN_PASSWORD or ""
+    if not email or not password:
+        return
+    if len(password) < 8:
+        print("[Admin] ADMIN_PASSWORD must be at least 8 characters; admin account not created.")
+        return
+
+    db = SessionLocal()
+    try:
+        user = db.scalar(select(User).where(func.lower(User.email) == email))
+        if user is None:
+            user = User(email=email, name=settings.ADMIN_NAME or "Admin")
+            db.add(user)
+        elif verify_password(password, user.password_hash) and user.role == "ADMIN" and user.is_active:
+            return
+        user.password_hash = hash_password(password)
+        user.role = "ADMIN"
+        user.status = "APPROVED"
+        user.is_active = True
+        db.commit()
+        print(f"[Admin] Admin account ready: {email}")
+    finally:
+        db.close()

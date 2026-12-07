@@ -18,7 +18,7 @@ export default function AdminDashboard() {
       setError(null);
       const response = await fetch(`${API_BASE_URL}/admin/recruiters`, {
         headers: {
-          'Authorization': `Bearer ${localStorage.getItem('accessToken')}`
+          'Authorization': `Bearer ${sessionStorage.getItem('accessToken')}`
         }
       });
       if (!response.ok) {
@@ -38,7 +38,7 @@ export default function AdminDashboard() {
       const response = await fetch(`${API_BASE_URL}/admin/recruiters/${userId}/approve`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${localStorage.getItem('accessToken')}`
+          'Authorization': `Bearer ${sessionStorage.getItem('accessToken')}`
         }
       });
       
@@ -59,7 +59,7 @@ export default function AdminDashboard() {
       const response = await fetch(`${API_BASE_URL}/admin/recruiters/${userId}/reject`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${localStorage.getItem('accessToken')}`
+          'Authorization': `Bearer ${sessionStorage.getItem('accessToken')}`
         }
       });
       

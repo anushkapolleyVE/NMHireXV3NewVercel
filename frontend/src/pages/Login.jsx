@@ -42,11 +42,11 @@ export default function Login() {
         throw new Error(data.detail || 'Login failed.');
       }
 
-      localStorage.setItem('accessToken', data.access_token);
-      localStorage.setItem('userId', data.user.id);
-      localStorage.setItem('userName', data.user.name);
-      localStorage.setItem('userEmail', data.user.email);
-      localStorage.setItem('userRole', data.user.role);
+      sessionStorage.setItem('accessToken', data.access_token);
+      sessionStorage.setItem('userId', data.user.id);
+      sessionStorage.setItem('userName', data.user.name);
+      sessionStorage.setItem('userEmail', data.user.email);
+      sessionStorage.setItem('userRole', data.user.role);
       
       navigate('/dashboard');
     } catch (err) {

@@ -12,6 +12,13 @@ import TopCandidates from './pages/TopCandidates';
 import Reschedule from './pages/Reschedule';
 import WhatsAppGateway from './pages/WhatsAppGateway';
 import ContactHistoryManager from './pages/ContactHistoryManager';
+import Updates from './pages/Updates';
+
+// Only admins may open these pages; everyone else goes back to the dashboard.
+// The backend also refuses these pages' data to non-admins.
+function AdminRoute({ children }) {
+  return sessionStorage.getItem('userRole') === 'ADMIN' ? children : <Navigate to="/dashboard" replace />;
+}
 
 function App() {
   return (
@@ -23,6 +30,7 @@ function App() {
       <Route path="/dashboard" element={<Dashboard />} />
 
       <Route path="/candidates" element={<Candidates />} />
+      <Route path="/updates" element={<Updates />} />
       <Route path="/job-descriptions" element={<Navigate to="/dashboard" replace />} />
       <Route path="/outreach" element={<Outreach />} />
       <Route path="/outreach/send" element={<OutreachSend />} />
@@ -31,10 +39,10 @@ function App() {
       <Route path="/schedule/:candidateId" element={<ScheduleInterview />} />
       <Route path="/reschedule/:token" element={<Reschedule />} />
       <Route path="/requisitions/:vereq/matches" element={<TopCandidates />} />
-      <Route path="/whatsapp-gateway" element={<WhatsAppGateway />} />
-      <Route path="/contact-history" element={<ContactHistoryManager />} />
-      <Route path="/contact-history-manager" element={<ContactHistoryManager />} />
-      <Route path="/reset-number" element={<ContactHistoryManager />} />
+      <Route path="/whatsapp-gateway" element={<AdminRoute><WhatsAppGateway /></AdminRoute>} />
+      <Route path="/contact-history" element={<AdminRoute><ContactHistoryManager /></AdminRoute>} />
+      <Route path="/contact-history-manager" element={<AdminRoute><ContactHistoryManager /></AdminRoute>} />
+      <Route path="/reset-number" element={<AdminRoute><ContactHistoryManager /></AdminRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
