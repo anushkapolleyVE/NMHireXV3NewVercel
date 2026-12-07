@@ -78,10 +78,36 @@ export default function Dashboard() {
   const skipped = metrics.skipped ?? metrics.invalid_phone ?? 0;
 
   const candidateQuery = candidateSearch.trim().toLowerCase();
-  const candidatesList = (dashboardData?.recent_candidates || []).filter(candidate =>
-    [candidate.name, candidate.recruiter_update?.updated_by, candidate.recruiter_update?.status, candidate.recruiter_update?.note]
-      .some(value => (value || '').toLowerCase().includes(candidateQuery))
+  const allCandidates = dashboardData?.recent_candidates || [];
+  // A search that is exactly a requisition ID shows only that requisition's candidates (1310 does not also bring 13105)
+  const exactRequisition = candidateQuery
+    && allCandidates.some(candidate => String(candidate.requisition_id ?? '').trim().toLowerCase() === candidateQuery);
+  const candidatesList = allCandidates.filter(candidate => exactRequisition
+    ? String(candidate.requisition_id ?? '').trim().toLowerCase() === candidateQuery
+    : [candidate.requisition_id, candidate.name, candidate.role, candidate.recruiter_update?.updated_by, candidate.recruiter_update?.status, candidate.recruiter_update?.note]
+      .some(value => String(value ?? '').toLowerCase().includes(candidateQuery))
   );
+
+  // Suggestions for the search box: each requisition ID once (with its role and candidate count), then candidate names
+  const requisitionSuggestions = new Map();
+  allCandidates.forEach(candidate => {
+    const id = String(candidate.requisition_id ?? '').trim();
+    if (!id) return;
+    const entry = requisitionSuggestions.get(id) || { value: id, role: candidate.role, count: 0 };
+    entry.count += 1;
+    requisitionSuggestions.set(id, entry);
+  });
+  const searchSuggestions = [
+    ...[...requisitionSuggestions.values()].map(entry => ({
+      value: entry.value,
+      label: `Req ${entry.value}${entry.role ? ` · ${entry.role}` : ''}`,
+      hint: `${entry.count} candidate${entry.count === 1 ? '' : 's'}`,
+    })),
+    ...[...new Set(allCandidates.map(candidate => candidate.name).filter(Boolean))].map(name => {
+      const candidate = allCandidates.find(item => item.name === name);
+      return { value: name, label: name, hint: candidate?.requisition_id ? `Req ${candidate.requisition_id}` : '' };
+    }),
+  ];
 
   const sampleCurl = `curl -X POST "http://localhost:8000/api/outreach/send-array" \\
   -H "Content-Type: application/json" \\
@@ -504,7 +530,7 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              <CandidateSearch value={candidateSearch} onChange={setCandidateSearch} placeholder={adminView ? 'Search by candidate, recruiter or update' : 'Search by candidate name or update'} className="mb-5 max-w-sm" />
+              <CandidateSearch value={candidateSearch} onChange={setCandidateSearch} suggestions={searchSuggestions} placeholder={adminView ? 'Search by requisition ID, candidate, recruiter or update' : 'Search by requisition ID, candidate or update'} className="mb-5 max-w-sm" />
 
               {exportMode && (
                 <div className="mb-5 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
