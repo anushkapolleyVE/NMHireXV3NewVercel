@@ -4,6 +4,7 @@ import Header from '../components/Header';
 import CandidateSearch from '../components/CandidateSearch';
 import RecruiterUpdateCell, { RecruiterUpdateText } from '../components/RecruiterUpdateCell';
 import { formatUpdateTime } from '../utils/recruiterUpdates';
+import { downloadCsv } from '../utils/csv';
 import { getUserDashboard } from '../utils/api';
 
 const REFRESH_INTERVAL_MS = 30000;
@@ -17,7 +18,9 @@ export default function Dashboard() {
   const [showApiModal, setShowApiModal] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
   const adminView = isAdmin();
-  const tableColumns = adminView ? 11 : 10;
+  const [exportMode, setExportMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const tableColumns = (adminView ? 11 : 10) + (exportMode ? 1 : 0);
 
   // Show a just-saved recruiter update straight away, without waiting for the next refresh
   const handleUpdateSaved = (jobCandidateId, update) => {
@@ -216,6 +219,89 @@ export default function Dashboard() {
     }
   };
 
+  // Same wording as the Delivery and Response Status badges in the table
+  const deliveryLabel = (status) => {
+    const s = (status || 'DELIVERED').toUpperCase();
+    if (s === 'SENT') return 'Sent';
+    if (s === 'NOT_ATTEMPTED') return 'Not attempted';
+    if (s === 'FAILED') return 'Failed';
+    if (['INVALID_PHONE', 'SKIPPED', 'SKIPPED_INVALID_PHONE', 'INVALID'].includes(s)) return 'Invalid Phone';
+    if (s === 'READ') return 'Read';
+    return 'Delivered';
+  };
+
+  const responseLabel = (status, deliveryStatus) => {
+    if (deliveryStatus === 'NOT_ATTEMPTED') return status === 'PENDING_OUTREACH' ? 'Pending Outreach' : 'No response';
+    if (deliveryStatus === 'FAILED' || status === 'FAILED' || status === 'FAILED_SEND') return 'Failed';
+    switch (status) {
+      case 'INTERVIEW_SCHEDULED': return 'Scheduled';
+      case 'INTERESTED':
+      case 'INTERVIEW_LINK_SENT': return 'Interested';
+      case 'NOT_INTERESTED': return 'Not Interested';
+      case 'SKIPPED':
+      case 'INVALID_PHONE':
+      case 'SKIPPED_INVALID_PHONE': return 'Skipped';
+      default: return 'Awaiting Reply';
+    }
+  };
+
+  const attemptsLabel = (attempts) => (attempts?.length
+    ? attempts.map(status => status.charAt(0) + status.slice(1).toLowerCase()).join(' -> ')
+    : 'Not attempted');
+
+  // Download the rows currently shown in the table (search applied) with every table column
+  const handleExportCsv = () => {
+    const columns = [
+      { header: 'Requisition ID', value: c => c.requisition_id || '' },
+      { header: 'Candidate', value: c => c.name },
+      { header: 'Role', value: c => c.role },
+      // Indian numbers are stored as 91 + 10 digits; the export shows only the 10-digit number
+      { header: 'WhatsApp', value: c => (/^91\d{10}$/.test(c.phone || '') ? c.phone.slice(2) : c.phone), asText: true },
+      { header: 'Delivery', value: c => deliveryLabel(c.delivery_status) },
+      { header: 'Attempts', value: c => attemptsLabel(c.outreach_attempts) },
+      { header: 'Response Status', value: c => responseLabel(c.status, c.delivery_status) },
+      { header: 'Interview Slot', value: c => formatScheduledDate(c.interview_scheduled_at) || '' },
+      { header: 'Interview Link', value: c => c.interview_link || '' },
+      { header: 'Update', value: c => c.recruiter_update?.status || '' },
+      { header: 'Update Note', value: c => c.recruiter_update?.note || '' },
+      { header: 'Updated By', value: c => c.recruiter_update?.updated_by || '' },
+      { header: 'Updated At', value: c => formatUpdateTime(c.recruiter_update?.updated_at) },
+    ];
+    // Rows picked with the checkboxes, in table order; picks hidden by the search box are still included
+    const rows = (dashboardData?.recent_candidates || []).filter(c => selectedIds.has(rowId(c)));
+    const today = new Date().toISOString().slice(0, 10);
+    downloadCsv(`nm-hirex-candidates-${today}.csv`, columns, rows);
+    closeExport();
+  };
+
+  const rowId = (c) => c.job_candidate_id || c.id;
+  const closeExport = () => {
+    setExportMode(false);
+    setSelectedIds(new Set());
+  };
+
+  // Quick picks in the export bar; each one ticks (or unticks) every visible candidate in that group
+  const exportGroups = [
+    { label: 'All', match: () => true },
+    { label: 'Scheduled', match: c => responseLabel(c.status, c.delivery_status) === 'Scheduled' },
+    { label: 'Interested', match: c => responseLabel(c.status, c.delivery_status) === 'Interested' },
+    { label: 'Awaiting Reply', match: c => responseLabel(c.status, c.delivery_status) === 'Awaiting Reply' },
+    { label: 'Not Interested', match: c => responseLabel(c.status, c.delivery_status) === 'Not Interested' },
+    { label: 'Delivered', match: c => ['Delivered', 'Read'].includes(deliveryLabel(c.delivery_status)) },
+    { label: 'Failed', match: c => deliveryLabel(c.delivery_status) === 'Failed' || responseLabel(c.status, c.delivery_status) === 'Failed' },
+  ];
+
+  const toggleRows = (rows, select) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      rows.forEach(c => (select ? next.add(rowId(c)) : next.delete(rowId(c))));
+      return next;
+    });
+  };
+
+  const allSelected = (rows) => rows.length > 0 && rows.every(c => selectedIds.has(rowId(c)));
+  const toggleGroup = (rows) => toggleRows(rows, !allSelected(rows));
+
   return (
     <div className="relative min-h-screen w-full overflow-hidden antialiased pb-20">
       <div className="glow-bg-large top-[-30%] left-[-20%] animate-pulse-slow"></div>
@@ -391,6 +477,18 @@ export default function Dashboard() {
                   <h2 className="mt-1 font-display text-2xl font-bold text-white">Outreach & Scheduling Activity</h2>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => (exportMode ? closeExport() : setExportMode(true))}
+                    disabled={loading || (dashboardData?.recent_candidates || []).length === 0}
+                    title="Choose candidates to download as a CSV file"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300 ring-1 ring-emerald-500/30 hover:bg-emerald-500/25 disabled:opacity-40 transition-all"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+                    </svg>
+                    Export CSV
+                  </button>
                   <Link
                     to="/outreach"
                     className="rounded-xl bg-slate-800/80 px-4 py-2 text-xs font-bold text-slate-300 ring-1 ring-slate-700 hover:bg-slate-700 hover:text-white transition-all"
@@ -408,10 +506,74 @@ export default function Dashboard() {
 
               <CandidateSearch value={candidateSearch} onChange={setCandidateSearch} placeholder={adminView ? 'Search by candidate, recruiter or update' : 'Search by candidate name or update'} className="mb-5 max-w-sm" />
 
+              {exportMode && (
+                <div className="mb-5 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="mr-1 text-xs font-bold uppercase tracking-wider text-emerald-300">Select</span>
+                    {exportGroups.map(group => {
+                      const rows = candidatesList.filter(group.match);
+                      const active = allSelected(rows);
+                      return (
+                        <button
+                          key={group.label}
+                          type="button"
+                          onClick={() => toggleGroup(rows)}
+                          disabled={rows.length === 0}
+                          className={`rounded-full px-3 py-1.5 text-xs font-bold ring-1 transition-all disabled:opacity-40 ${active ? 'bg-emerald-500 text-white ring-emerald-400' : 'bg-slate-800 text-slate-300 ring-slate-700 hover:text-white'}`}
+                        >
+                          {active ? '✓ ' : ''}{group.label} ({rows.length})
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds(new Set())}
+                      disabled={selectedIds.size === 0}
+                      className="rounded-full px-3 py-1.5 text-xs font-bold text-slate-400 hover:text-white disabled:opacity-40"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-slate-400">
+                      Tick candidates in the table or use the buttons above. <span className="font-bold text-white">{selectedIds.size} selected</span>
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={closeExport}
+                        className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-bold text-slate-300 ring-1 ring-slate-700 hover:text-white"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleExportCsv}
+                        disabled={selectedIds.size === 0}
+                        className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-40 transition-all"
+                      >
+                        Download CSV ({selectedIds.size})
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="overflow-auto max-h-[500px] custom-scrollbar pb-2 pr-1 relative">
                 <table className={`w-full ${adminView ? 'min-w-[1400px]' : 'min-w-[1280px]'} text-left border-collapse`}>
                   <thead className="sticky top-0 bg-[#0B1121] z-10 before:absolute before:inset-0 before:bg-slate-900/50 before:-z-10 before:backdrop-blur-md">
                     <tr className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      {exportMode && (
+                        <th className="pb-4 pt-4 pl-3 border-b border-slate-700">
+                          <input
+                            type="checkbox"
+                            aria-label="Select all candidates shown"
+                            checked={allSelected(candidatesList)}
+                            onChange={() => toggleGroup(candidatesList)}
+                            className="size-4 accent-emerald-500 cursor-pointer"
+                          />
+                        </th>
+                      )}
                       <th className="pb-4 pt-4 pl-3 pr-4 border-b border-slate-700 whitespace-nowrap">Requisition ID</th>
                       <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Candidate</th>
                       <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Role</th>
@@ -435,7 +597,18 @@ export default function Dashboard() {
                         </td>
                       </tr>
                     ) : candidatesList.length > 0 ? candidatesList.map((cand) => (
-                      <tr key={cand.job_candidate_id || cand.id} className="table-row-hover border-b border-slate-800 group">
+                      <tr key={cand.job_candidate_id || cand.id} className={`table-row-hover border-b border-slate-800 group ${exportMode && selectedIds.has(rowId(cand)) ? 'bg-emerald-500/5' : ''}`}>
+                        {exportMode && (
+                          <td className="py-4 pl-3">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${cand.name}`}
+                              checked={selectedIds.has(rowId(cand))}
+                              onChange={() => toggleRows([cand], !selectedIds.has(rowId(cand)))}
+                              className="size-4 accent-emerald-500 cursor-pointer"
+                            />
+                          </td>
+                        )}
                         <td className="py-4 pl-3 pr-4 font-mono text-xs text-slate-300 whitespace-nowrap rounded-l-lg">
                           {cand.requisition_id || '—'}
                         </td>

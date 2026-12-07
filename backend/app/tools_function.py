@@ -141,11 +141,16 @@ DASHBOARD_STATUS_PRIORITY = {
     "NOT_INTERESTED": 3,
 }
 DASHBOARD_LOWEST_PRIORITY = 4  # Failed or skipped
+DASHBOARD_BOTTOM_DELIVERY = {"FAILED", "INVALID_PHONE"}
 
 
 def _dashboard_priority(status: str, delivery_status: str) -> int:
-    """Rank by recruitment status; any candidate whose latest message failed goes to the bottom."""
-    if delivery_status != "DELIVERED":
+    """Rank by recruitment status; only failed or invalid-number messages go to the bottom.
+
+    'SENT' (no delivery receipt yet) and 'NOT_ATTEMPTED' rank by the candidate's status,
+    so a scheduled or awaiting candidate is not buried among the failed ones.
+    """
+    if delivery_status in DASHBOARD_BOTTOM_DELIVERY:
         return DASHBOARD_LOWEST_PRIORITY
     return DASHBOARD_STATUS_PRIORITY.get(status, DASHBOARD_LOWEST_PRIORITY)
 
