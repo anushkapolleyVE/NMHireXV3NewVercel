@@ -13,6 +13,13 @@ export const RECRUITER_UPDATE_OPTIONS = [
   'Dropped out',
 ];
 
+// Adds a just-saved update to a dashboard row: it becomes the latest and joins the history.
+export const withSavedUpdate = (row, update) => ({
+  ...row,
+  recruiter_update: update,
+  recruiter_update_history: [update, ...(row.recruiter_update_history || [])],
+});
+
 export const formatUpdateTime = (iso) => {
   if (!iso) return '';
   const d = new Date(iso);
