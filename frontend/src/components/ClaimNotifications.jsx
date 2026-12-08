@@ -74,8 +74,19 @@ export default function ClaimNotifications() {
           )}
           {desktopAlerts === 'default' && (
             <button type="button" onClick={enableDesktopAlerts} className="w-full border-t border-slate-800 px-4 py-2.5 text-left text-xs font-semibold text-brand hover:bg-slate-800/60">
-              Also alert me when this tab is in the background
+              Also alert me on other websites (turn on notifications)
             </button>
+          )}
+          {desktopAlerts === 'granted' && (
+            <p className="border-t border-slate-800 px-4 py-2.5 text-[11px] text-emerald-300/80">
+              ✓ Alerts on other websites are on. Keep this tab open.
+            </p>
+          )}
+          {desktopAlerts === 'denied' && (
+            <p className="border-t border-slate-800 px-4 py-2.5 text-[11px] leading-relaxed text-amber-300/90">
+              Notifications are blocked for this site. To get alerts on other websites, click the icon left of the
+              address bar → Site settings → Notifications → Allow, then reload.
+            </p>
           )}
         </div>
       )}
