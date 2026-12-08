@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import Header from '../components/Header';
 import CandidateSearch from '../components/CandidateSearch';
-import RecruiterUpdateCell, { RecruiterUpdateText } from '../components/RecruiterUpdateCell';
+import RecruiterUpdateCell, { PreviousUpdates, RecruiterUpdateText } from '../components/RecruiterUpdateCell';
 import { getUserDashboard } from '../utils/api';
-import { formatUpdateTime } from '../utils/recruiterUpdates';
+import { formatUpdateTime, withSavedUpdate } from '../utils/recruiterUpdates';
 
 const STATUS_LABELS = {
   INTERVIEW_SCHEDULED: 'Scheduled',
@@ -43,7 +43,7 @@ export default function Updates() {
 
   const handleSaved = (jobCandidateId, update) => {
     setRows((prev) => prev.map((row) => (
-      row.job_candidate_id === jobCandidateId ? { ...row, recruiter_update: update } : row
+      row.job_candidate_id === jobCandidateId ? withSavedUpdate(row, update) : row
     )));
   };
 
@@ -154,6 +154,7 @@ export default function Updates() {
                           <>
                             <p className="font-bold text-white">{row.recruiter_update.updated_by}</p>
                             <p className="mt-0.5 text-[11px] text-slate-500">{formatUpdateTime(row.recruiter_update.updated_at)}</p>
+                            <PreviousUpdates history={row.recruiter_update_history} />
                           </>
                         ) : (
                           <span className="text-slate-500">—</span>

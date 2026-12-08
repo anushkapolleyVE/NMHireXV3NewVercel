@@ -2,8 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Header from '../components/Header';
 import CandidateSearch from '../components/CandidateSearch';
-import RecruiterUpdateCell, { RecruiterUpdateText } from '../components/RecruiterUpdateCell';
-import { formatUpdateTime } from '../utils/recruiterUpdates';
+import RecruiterUpdateCell, { PreviousUpdates, RecruiterUpdateText } from '../components/RecruiterUpdateCell';
+import { formatUpdateTime, withSavedUpdate } from '../utils/recruiterUpdates';
 import { downloadCsv } from '../utils/csv';
 import { getUserDashboard } from '../utils/api';
 import ClaimCell from '../components/ClaimCell';
@@ -44,7 +44,7 @@ export default function Dashboard() {
     setDashboardData(prev => prev && {
       ...prev,
       recent_candidates: (prev.recent_candidates || []).map(row =>
-        row.job_candidate_id === jobCandidateId ? { ...row, recruiter_update: update } : row
+        row.job_candidate_id === jobCandidateId ? withSavedUpdate(row, update) : row
       ),
     });
   };
@@ -744,6 +744,7 @@ export default function Dashboard() {
                             <RecruiterUpdateCell
                               jobCandidateId={cand.job_candidate_id}
                               update={cand.recruiter_update}
+                              history={cand.recruiter_update_history}
                               onSaved={handleUpdateSaved}
                             />
                           )}
@@ -754,6 +755,7 @@ export default function Dashboard() {
                               <div>
                                 <p className="font-bold text-white">{cand.recruiter_update.updated_by}</p>
                                 <p className="mt-0.5 text-[11px] text-slate-500">{formatUpdateTime(cand.recruiter_update.updated_at)}</p>
+                                <PreviousUpdates history={cand.recruiter_update_history} />
                               </div>
                             ) : (
                               <span className="text-slate-500">—</span>

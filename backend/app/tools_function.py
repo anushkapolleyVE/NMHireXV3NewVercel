@@ -245,33 +245,27 @@ RECRUITER_UPDATE_STATUS_MAX = 100
 RECRUITER_UPDATE_NOTE_MAX = 1000
 
 
-def _latest_recruiter_updates(db: Session, job_candidate_ids: list[UUID]) -> dict[UUID, dict]:
-    """Latest recruiter update per candidate-job record, with the recruiter's name."""
+def _recruiter_update_histories(db: Session, job_candidate_ids: list[UUID]) -> dict[UUID, list[dict]]:
+    """All recruiter updates per candidate-job record, newest first, with each recruiter's name."""
     if not job_candidate_ids:
         return {}
-    ranked = (
+    rows = db.execute(
         select(
             RecruiterUpdate.job_candidate_id,
             RecruiterUpdate.user_id,
             RecruiterUpdate.status,
             RecruiterUpdate.note,
             RecruiterUpdate.created_at,
-            func.row_number()
-            .over(
-                partition_by=RecruiterUpdate.job_candidate_id,
-                order_by=(RecruiterUpdate.created_at.desc(), RecruiterUpdate.id.desc()),
-            )
-            .label("rn"),
+            User.name,
         )
+        .outerjoin(User, User.id == RecruiterUpdate.user_id)
         .where(RecruiterUpdate.job_candidate_id.in_(job_candidate_ids))
-        .subquery()
+        .order_by(RecruiterUpdate.created_at.desc(), RecruiterUpdate.id.desc())
     )
-    rows = db.execute(
-        select(ranked, User.name)
-        .outerjoin(User, User.id == ranked.c.user_id)
-        .where(ranked.c.rn == 1)
-    )
-    return {row.job_candidate_id: _recruiter_update_dict(row) for row in rows}
+    histories: dict[UUID, list[dict]] = {}
+    for row in rows:
+        histories.setdefault(row.job_candidate_id, []).append(_recruiter_update_dict(row))
+    return histories
 
 
 def _recruiter_update_dict(row) -> dict:
@@ -477,7 +471,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
 
     all_jc = db.execute(q.order_by(JobCandidate.updated_at.desc(), JobCandidate.id)).all()
     attempts_by_candidate = _outreach_attempts(db, [jc.id for jc, _, _ in all_jc])
-    recruiter_updates = _latest_recruiter_updates(db, [jc.id for jc, _, _ in all_jc])
+    recruiter_update_histories = _recruiter_update_histories(db, [jc.id for jc, _, _ in all_jc])
     claims = _claims_for(db, [jc.id for jc, _, _ in all_jc])
 
     # Imported jobs can share the same requisition ID. Keep the row with outreach
@@ -572,7 +566,9 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
             "outreach_attempts": attempts,
             "interview_scheduled_at": scheduled_str,
             "interview_link": jc.interview_link,
-            "recruiter_update": recruiter_updates.get(jc.id),
+            # Latest update kept separately so filters/exports keep working; history is newest first
+            "recruiter_update": (recruiter_update_histories.get(jc.id) or [None])[0],
+            "recruiter_update_history": recruiter_update_histories.get(jc.id, []),
             # A claim from before a reset or a fresh outreach is not shown
             "claim": claims.get(jc.id) if status not in UNCLAIMED_STAGE_STATUSES else None,
             "claimable": status in CLAIMABLE_STATUSES,

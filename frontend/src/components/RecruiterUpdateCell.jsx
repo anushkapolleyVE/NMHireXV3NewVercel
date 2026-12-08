@@ -2,7 +2,46 @@ import { useState } from 'react';
 import { saveRecruiterUpdate } from '../utils/api';
 import { RECRUITER_UPDATE_OPTIONS, formatUpdateTime } from '../utils/recruiterUpdates';
 
-export function RecruiterUpdateText({ update, showAuthor = true }) {
+// Earlier updates (everything except the latest), newest first, each with who made it and when.
+export function PreviousUpdates({ history }) {
+  const previous = (history || []).slice(1);
+  if (!previous.length) return null;
+  return (
+    <div className="mt-3 min-w-[220px] max-w-[280px] whitespace-normal border-t border-slate-700/60 pt-2 text-xs leading-snug">
+      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+        Previous updates ({previous.length})
+      </p>
+      <ul className="mt-1.5 max-h-48 space-y-2 overflow-y-auto pr-1">
+        {previous.map((item, idx) => (
+          <li
+            key={`${item.updated_at}-${idx}`}
+            className="rounded-lg border border-slate-700/70 bg-slate-800/50 px-2.5 py-2"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-bold text-white truncate">{item.updated_by}</span>
+              <span className="shrink-0 text-[10px] text-slate-500">{formatUpdateTime(item.updated_at)}</span>
+            </div>
+            {item.status && (
+              <p className="mt-1">
+                <span className="text-slate-500">Update: </span>
+                <span className="font-semibold text-amber-300">{item.status}</span>
+              </p>
+            )}
+            {item.note && (
+              <p className="mt-0.5 whitespace-pre-wrap break-words">
+                <span className="text-slate-500">Comment: </span>
+                <span className="text-slate-200">{item.note}</span>
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// Pass `history` to list earlier updates inline; leave it out when another column shows them.
+export function RecruiterUpdateText({ update, history, showAuthor = true }) {
   if (!update) return <span className="text-xs text-slate-500">No update yet</span>;
   return (
     <div className="text-xs leading-snug">
@@ -13,12 +52,13 @@ export function RecruiterUpdateText({ update, showAuthor = true }) {
           {update.updated_by} · {formatUpdateTime(update.updated_at)}
         </p>
       )}
+      <PreviousUpdates history={history} />
     </div>
   );
 }
 
-// Recruiter's editable cell: shows the latest update and lets them add a new one.
-export default function RecruiterUpdateCell({ jobCandidateId, update, onSaved, showAuthor = true }) {
+// Recruiter's editable cell: shows the latest update, earlier ones, and lets them add a new one.
+export default function RecruiterUpdateCell({ jobCandidateId, update, history, onSaved, showAuthor = true }) {
   const [status, setStatus] = useState('');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -44,7 +84,7 @@ export default function RecruiterUpdateCell({ jobCandidateId, update, onSaved, s
 
   return (
     <div className="space-y-1.5 min-w-[230px]">
-      <RecruiterUpdateText update={update} showAuthor={showAuthor} />
+      <RecruiterUpdateText update={update} history={history} showAuthor={showAuthor} />
       <select
         value={status}
         onChange={(e) => setStatus(e.target.value)}
