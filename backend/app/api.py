@@ -1761,6 +1761,9 @@ from .models import Job, JobCandidate, User
 from .tools_function import (
     _find_matching_candidates,
     add_recruiter_update,
+    claim_candidate,
+    ClaimConflict,
+    get_unclaimed_candidates,
     get_job_candidates,
     get_outreach_candidates,
     get_user_dashboard,
@@ -2343,6 +2346,34 @@ def api_add_recruiter_update(
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/user/claims/unclaimed")
+def api_unclaimed_candidates(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Interested candidates no recruiter has claimed yet; the app polls this to raise notifications."""
+    return get_unclaimed_candidates(db)
+
+
+@router.post("/user/job-candidates/{job_candidate_id}/claim")
+def api_claim_candidate(
+    job_candidate_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Claim an interested candidate. Only one recruiter can claim; others can still give updates."""
+    if (user.role or "").upper() == "ADMIN":
+        raise HTTPException(status_code=403, detail="Only recruiters can claim candidates")
+    try:
+        return claim_candidate(db, user, job_candidate_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except ClaimConflict as exc:
+        raise HTTPException(status_code=409, detail={"message": str(exc), **exc.claim})
 
 
 @router.get("/user/outreach")

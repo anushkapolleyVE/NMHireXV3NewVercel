@@ -1,11 +1,13 @@
-import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Header from '../components/Header';
 import CandidateSearch from '../components/CandidateSearch';
 import RecruiterUpdateCell, { RecruiterUpdateText } from '../components/RecruiterUpdateCell';
 import { formatUpdateTime } from '../utils/recruiterUpdates';
 import { downloadCsv } from '../utils/csv';
 import { getUserDashboard } from '../utils/api';
+import ClaimCell from '../components/ClaimCell';
+import { CLAIMED_EVENT } from '../utils/claims';
 
 const REFRESH_INTERVAL_MS = 30000;
 const isAdmin = () => sessionStorage.getItem('userRole') === 'ADMIN';
@@ -20,7 +22,22 @@ export default function Dashboard() {
   const adminView = isAdmin();
   const [exportMode, setExportMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
-  const tableColumns = (adminView ? 11 : 10) + (exportMode ? 1 : 0);
+
+  // Opened from an interested-candidate alert (?focus=<id>&phone=<number>): show that candidate
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusId = searchParams.get('focus');
+  const [handledFocus, setHandledFocus] = useState(null);
+  const [highlight, setHighlight] = useState(null);
+  const scrolledFor = useRef(null);
+  if (focusId && focusId !== handledFocus) {
+    setHandledFocus(focusId);
+    setCandidateSearch(searchParams.get('phone') || '');
+    setHighlight({ id: focusId, phone: searchParams.get('phone') || '' });
+    setExportMode(false);
+  } else if (!focusId && handledFocus) {
+    setHandledFocus(null);
+  }
+  const tableColumns = (adminView ? 12 : 11) + (exportMode ? 1 : 0);
 
   // Show a just-saved recruiter update straight away, without waiting for the next refresh
   const handleUpdateSaved = (jobCandidateId, update) => {
@@ -31,6 +48,21 @@ export default function Dashboard() {
       ),
     });
   };
+
+  // Show a claim straight away, whether it was made in the table or from the notification bell
+  useEffect(() => {
+    const onClaimed = event => {
+      const { jobCandidateId, claim } = event.detail;
+      setDashboardData(prev => prev && {
+        ...prev,
+        recent_candidates: (prev.recent_candidates || []).map(row =>
+          row.job_candidate_id === jobCandidateId ? { ...row, claim } : row
+        ),
+      });
+    };
+    window.addEventListener(CLAIMED_EVENT, onClaimed);
+    return () => window.removeEventListener(CLAIMED_EVENT, onClaimed);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -84,9 +116,26 @@ export default function Dashboard() {
     && allCandidates.some(candidate => String(candidate.requisition_id ?? '').trim().toLowerCase() === candidateQuery);
   const candidatesList = allCandidates.filter(candidate => exactRequisition
     ? String(candidate.requisition_id ?? '').trim().toLowerCase() === candidateQuery
-    : [candidate.requisition_id, candidate.name, candidate.role, candidate.recruiter_update?.updated_by, candidate.recruiter_update?.status, candidate.recruiter_update?.note]
+    : [candidate.phone, candidate.requisition_id, candidate.name, candidate.role, candidate.claim?.claimed_by, candidate.recruiter_update?.updated_by, candidate.recruiter_update?.status, candidate.recruiter_update?.note]
       .some(value => String(value ?? '').toLowerCase().includes(candidateQuery))
   );
+
+  // The alert's own record, or (if the dashboard shows a different record for them) the same phone
+  const highlightedRow = highlight && (
+    candidatesList.find(candidate => candidate.job_candidate_id === highlight.id)
+    || candidatesList.find(candidate => highlight.phone && candidate.phone === highlight.phone)
+  );
+  const isHighlighted = candidate => Boolean(highlightedRow) && candidate.job_candidate_id === highlightedRow.job_candidate_id;
+
+  // Scroll to the highlighted row once it is on screen, then tidy the address bar
+  useEffect(() => {
+    if (!highlightedRow || scrolledFor.current === highlight.id) return;
+    const row = document.getElementById(`row-${highlightedRow.job_candidate_id}`);
+    if (!row) return;
+    scrolledFor.current = highlight.id;
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setSearchParams({}, { replace: true });
+  }, [highlightedRow, highlight, setSearchParams]);
 
   // Suggestions for the search box: each requisition ID once (with its role and candidate count), then candidate names
   const requisitionSuggestions = new Map();
@@ -286,6 +335,8 @@ export default function Dashboard() {
       { header: 'Delivery', value: c => deliveryLabel(c.delivery_status) },
       { header: 'Attempts', value: c => attemptsLabel(c.outreach_attempts) },
       { header: 'Response Status', value: c => responseLabel(c.status, c.delivery_status) },
+      { header: 'Claimed By', value: c => c.claim?.claimed_by || '' },
+      { header: 'Claimed At', value: c => formatUpdateTime(c.claim?.claimed_at) },
       { header: 'Interview Slot', value: c => formatScheduledDate(c.interview_scheduled_at) || '' },
       { header: 'Interview Link', value: c => c.interview_link || '' },
       { header: 'Update', value: c => c.recruiter_update?.status || '' },
@@ -607,6 +658,7 @@ export default function Dashboard() {
                       <th className="pb-4 pt-4 border-b border-slate-700">Delivery</th>
                       <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Attempts</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Response Status</th>
+                      <th className="pb-4 pt-4 pl-3 pr-4 border-b border-slate-700 whitespace-nowrap">Claimed By</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Interview Slot / Link</th>
                       <th className="pb-4 pt-4 pl-4 pr-4 border-b border-slate-700">{adminView ? 'Recruiter Update' : 'Update'}</th>
                       {adminView && <th className="pb-4 pt-4 pr-4 border-b border-slate-700 whitespace-nowrap">Updated By</th>}
@@ -623,7 +675,7 @@ export default function Dashboard() {
                         </td>
                       </tr>
                     ) : candidatesList.length > 0 ? candidatesList.map((cand) => (
-                      <tr key={cand.job_candidate_id || cand.id} className={`table-row-hover border-b border-slate-800 group ${exportMode && selectedIds.has(rowId(cand)) ? 'bg-emerald-500/5' : ''}`}>
+                      <tr key={cand.job_candidate_id || cand.id} id={`row-${cand.job_candidate_id}`} className={`table-row-hover border-b border-slate-800 group ${exportMode && selectedIds.has(rowId(cand)) ? 'bg-emerald-500/5' : ''} ${isHighlighted(cand) ? 'animate-row-flash shadow-[inset_3px_0_0_0_rgb(52,211,153)]' : ''}`}>
                         {exportMode && (
                           <td className="py-4 pl-3">
                             <input
@@ -657,6 +709,14 @@ export default function Dashboard() {
                         </td>
                         <td className="py-4">
                           {getStatusBadge(cand.status, cand.delivery_status)}
+                        </td>
+                        <td className="py-4 pl-3 pr-4">
+                          <ClaimCell
+                            jobCandidateId={cand.job_candidate_id}
+                            claim={cand.claim}
+                            claimable={cand.claimable}
+                            canClaim={!adminView}
+                          />
                         </td>
                         <td className="py-4 text-xs">
                           {cand.interview_scheduled_at ? (

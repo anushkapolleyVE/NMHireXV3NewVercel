@@ -13,6 +13,7 @@ import Reschedule from './pages/Reschedule';
 import WhatsAppGateway from './pages/WhatsAppGateway';
 import ContactHistoryManager from './pages/ContactHistoryManager';
 import Updates from './pages/Updates';
+import ClaimAlerts from './components/ClaimAlerts';
 
 // Only admins may open these pages; everyone else goes back to the dashboard.
 // The backend also refuses these pages' data to non-admins.
@@ -22,6 +23,7 @@ function AdminRoute({ children }) {
 
 function App() {
   return (
+    <>
     <Routes>
       <Route path="/" element={<Login />} />
       <Route path="/login" element={<Login />} />
@@ -45,6 +47,9 @@ function App() {
       <Route path="/reset-number" element={<AdminRoute><ContactHistoryManager /></AdminRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    {/* Interested-candidate alerts with sound, shown on every recruiter page */}
+    <ClaimAlerts />
+    </>
   );
 }
 

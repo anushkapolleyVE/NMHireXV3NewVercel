@@ -1,5 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
+import ClaimNotifications from './ClaimNotifications';
 
 export default function Header({ showNav = true }) {
   const location = useLocation();
@@ -71,6 +72,7 @@ export default function Header({ showNav = true }) {
           <div className="flex items-center gap-4">
             {showNav ? (
               <>
+                {!isAdmin && <ClaimNotifications />}
                 <div className="hidden items-center gap-2 sm:flex">
                   <span className="grid size-8 place-items-center rounded-full bg-gradient-to-br from-brand to-accent text-xs font-bold text-white shadow-[0_0_10px_rgba(59,130,246,0.4)]">
                     {firstLetter}

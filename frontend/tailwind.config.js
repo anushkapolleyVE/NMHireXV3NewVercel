@@ -26,6 +26,8 @@ export default {
         'slide-up': 'slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both',
         'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
         'fill-width': 'fillWidth 1.5s cubic-bezier(0.16, 1, 0.3, 1) both',
+        'toast-in': 'toastIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both',
+        'row-flash': 'rowFlash 2.4s ease-out both',
       },
       keyframes: {
         slideUp: {
@@ -34,7 +36,15 @@ export default {
         },
         fillWidth: {
           '0%': { width: '0%' },
-        }
+        },
+        toastIn: {
+          '0%': { opacity: '0', transform: 'translateX(24px) scale(0.98)' },
+          '100%': { opacity: '1', transform: 'translateX(0) scale(1)' },
+        },
+        rowFlash: {
+          '0%, 40%': { backgroundColor: 'rgba(16, 185, 129, 0.18)' },
+          '100%': { backgroundColor: 'rgba(16, 185, 129, 0.06)' },
+        },
       }
     },
   },

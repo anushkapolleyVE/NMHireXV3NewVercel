@@ -635,6 +635,33 @@ export const saveRecruiterUpdate = async (jobCandidateId, { status = '', note = 
   return response.json();
 };
 
+// Interested candidates nobody has claimed yet (polled for notifications)
+export const getUnclaimedCandidates = async () => {
+  const response = await fetch(`${API_BASE_URL}/user/claims/unclaimed`, { headers: getHeaders() });
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, 'Failed to load new interested candidates.'));
+  }
+  return response.json();
+};
+
+// Claim an interested candidate; fails with "Already claimed by <name>" if another recruiter was first
+export const claimCandidate = async (jobCandidateId) => {
+  const response = await fetch(`${API_BASE_URL}/user/job-candidates/${encodeURIComponent(jobCandidateId)}/claim`, {
+    method: 'POST',
+    headers: getHeaders(),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = data?.detail;
+    const error = new Error(detail?.message || (typeof detail === 'string' ? detail : 'Failed to claim candidate.'));
+    if (response.status === 409 && detail?.claimed_by) {
+      error.claim = { claimed_by: detail.claimed_by, claimed_by_id: detail.claimed_by_id, claimed_at: detail.claimed_at };
+    }
+    throw error;
+  }
+  return data;
+};
+
 export const getAllCandidates = async () => {
   const res = await fetch(`${API_BASE_URL}/user/candidates`, {
     headers: getHeaders()

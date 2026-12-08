@@ -4,7 +4,7 @@ import logging
 import os
 import random
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -13,7 +13,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from sqlalchemy import or_, select, func
+from sqlalchemy import or_, select, func, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -24,6 +25,8 @@ from .models import (
     JobCandidate,
     CandidateContact,
     RecruiterUpdate,
+    CandidateClaim,
+    ist_now,
 )
 
 WHATSAPP_STAGE_NUMBERS = [
@@ -313,6 +316,154 @@ def add_recruiter_update(db: Session, user: User, job_candidate_id: UUID, status
     }
 
 
+# A candidate can be claimed once they reply interested (and stays claimable after scheduling)
+CLAIMABLE_STATUSES = ("INTERESTED", "INTERVIEW_LINK_SENT", "INTERVIEW_SCHEDULED", "INTERVIEW")
+CLAIMABLE_LIST_LIMIT = 50
+# Fresh "interested" replies ring an alert; scheduled ones only wait in the bell list
+ALERT_STATUSES = ("INTERESTED", "INTERVIEW_LINK_SENT")
+ALERT_WINDOW = timedelta(hours=6)
+# Stages before a candidate replies interested: any claim stored for them is from an earlier round
+UNCLAIMED_STAGE_STATUSES = {"NEW", "CONTACTED", "FAILED", "SKIPPED", "INVALID_PHONE", "SKIPPED_INVALID_PHONE", "PENDING_OUTREACH", "SHORTLISTED"}
+
+
+def _interest_times(db: Session, job_candidate_ids: list[UUID]) -> dict[UUID, datetime]:
+    """When each candidate-job record last replied "interested" (their latest inbound INTERESTED message)."""
+    if not job_candidate_ids:
+        return {}
+    rows = db.execute(
+        select(CandidateContact.job_candidate_id, func.max(CandidateContact.created_at))
+        .where(
+            CandidateContact.job_candidate_id.in_(job_candidate_ids),
+            CandidateContact.message_type == "INBOUND",
+            CandidateContact.response_intent == "INTERESTED",
+        )
+        .group_by(CandidateContact.job_candidate_id)
+    ).all()
+    return {job_candidate_id: _to_naive_ist(at) for job_candidate_id, at in rows if at}
+
+
+def _claim_is_current(claim: CandidateClaim, interested_at: datetime | None) -> bool:
+    """A claim covers the reply it was made for; a newer "interested" reply needs a new claim."""
+    if interested_at is None or claim.claimed_at is None:
+        return True
+    return _to_naive_ist(claim.claimed_at) >= interested_at
+
+
+def _claims_for(db: Session, job_candidate_ids: list[UUID]) -> dict[UUID, dict]:
+    """Current claim per candidate-job record, with the claiming recruiter's name."""
+    if not job_candidate_ids:
+        return {}
+    rows = db.execute(
+        select(CandidateClaim, User.name)
+        .outerjoin(User, User.id == CandidateClaim.user_id)
+        .where(CandidateClaim.job_candidate_id.in_(job_candidate_ids))
+    ).all()
+    if not rows:
+        return {}
+    interest = _interest_times(db, [claim.job_candidate_id for claim, _ in rows])
+    return {
+        claim.job_candidate_id: _claim_dict(claim, name)
+        for claim, name in rows
+        if _claim_is_current(claim, interest.get(claim.job_candidate_id))
+    }
+
+
+def _claim_dict(claim: CandidateClaim, name: str | None) -> dict:
+    return {
+        "claimed_by": name or "Unknown recruiter",
+        "claimed_by_id": str(claim.user_id) if claim.user_id else None,
+        "claimed_at": claim.claimed_at.strftime("%Y-%m-%dT%H:%M:%S") if claim.claimed_at else None,
+    }
+
+
+class ClaimConflict(Exception):
+    """The candidate was already claimed by another recruiter."""
+
+    def __init__(self, claim: dict):
+        super().__init__(f"Already claimed by {claim['claimed_by']}")
+        self.claim = claim
+
+
+def claim_candidate(db: Session, user: User, job_candidate_id: UUID) -> dict:
+    """Claim an interested candidate for this recruiter; first come first served."""
+    jc = db.get(JobCandidate, job_candidate_id)
+    if not jc:
+        raise LookupError("Candidate not found")
+    existing = _claims_for(db, [job_candidate_id]).get(job_candidate_id)
+    if existing:
+        if existing["claimed_by_id"] == str(user.id):
+            return {"job_candidate_id": str(job_candidate_id), **existing}
+        raise ClaimConflict(existing)
+    if jc.recruitment_status not in CLAIMABLE_STATUSES:
+        raise ValueError("Only candidates who replied interested can be claimed")
+
+    stale = db.scalar(select(CandidateClaim).where(CandidateClaim.job_candidate_id == job_candidate_id))
+    if stale:
+        # Claimed for an earlier reply: take it over, unless another recruiter does so at the same moment
+        result = db.execute(
+            update(CandidateClaim)
+            .where(CandidateClaim.id == stale.id, CandidateClaim.claimed_at == stale.claimed_at)
+            .values(user_id=user.id, claimed_at=ist_now())
+        )
+        db.commit()
+        if result.rowcount == 0:
+            raise ClaimConflict(_claims_for(db, [job_candidate_id])[job_candidate_id])
+        db.refresh(stale)
+        return {"job_candidate_id": str(job_candidate_id), **_claim_dict(stale, user.name)}
+
+    claim = CandidateClaim(job_candidate_id=job_candidate_id, user_id=user.id)
+    db.add(claim)
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another recruiter claimed it at the same moment
+        db.rollback()
+        raise ClaimConflict(_claims_for(db, [job_candidate_id])[job_candidate_id])
+    db.refresh(claim)
+    return {"job_candidate_id": str(job_candidate_id), **_claim_dict(claim, user.name)}
+
+
+def get_unclaimed_candidates(db: Session) -> dict:
+    """Interested candidates without a current claim, newest reply first (polled for notifications)."""
+    rows = db.execute(
+        select(JobCandidate, Candidate, Job)
+        .join(Candidate, Candidate.id == JobCandidate.candidate_id)
+        .join(Job, Job.id == JobCandidate.job_id)
+        .where(JobCandidate.recruitment_status.in_(CLAIMABLE_STATUSES))
+    ).all()
+    ids = [jc.id for jc, _, _ in rows]
+    claims = _claims_for(db, ids)
+    interest = _interest_times(db, ids)
+    alert_since = ist_now() - ALERT_WINDOW
+
+    waiting = []
+    for jc, cand, job in rows:
+        if jc.id in claims:
+            continue
+        interested_at = interest.get(jc.id) or (_to_naive_ist(jc.updated_at) if jc.updated_at else None)
+        interested_str = interested_at.strftime("%Y-%m-%dT%H:%M:%S") if interested_at else None
+        waiting.append((interested_at or datetime.min, {
+            "job_candidate_id": str(jc.id),
+            "name": cand.name or "Unnamed",
+            "role": cand.current_role or job.title or "Position",
+            "requisition_id": _row_requisition_id(jc, job, cand),
+            "phone": cand.phone or "",
+            "status": jc.recruitment_status,
+            "interview_scheduled_at": (
+                _to_naive_ist(jc.interview_scheduled_at).strftime("%Y-%m-%dT%H:%M:%S")
+                if jc.interview_scheduled_at else None
+            ),
+            "updated_at": interested_str,
+            # One alert per "interested" reply: a later reply from the same candidate alerts again
+            "alert_key": f"{jc.id}:{interested_str}",
+            "alert": jc.recruitment_status in ALERT_STATUSES
+            and interested_at is not None
+            and interested_at >= alert_since,
+        }))
+    waiting.sort(key=lambda item: item[0], reverse=True)
+    return {"total": len(waiting), "candidates": [row for _, row in waiting[:CLAIMABLE_LIST_LIMIT]]}
+
+
 def get_user_dashboard(db: Session, user_id: UUID) -> dict:
     user = db.get(User, user_id)
     if not user:
@@ -327,6 +478,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
     all_jc = db.execute(q.order_by(JobCandidate.updated_at.desc(), JobCandidate.id)).all()
     attempts_by_candidate = _outreach_attempts(db, [jc.id for jc, _, _ in all_jc])
     recruiter_updates = _latest_recruiter_updates(db, [jc.id for jc, _, _ in all_jc])
+    claims = _claims_for(db, [jc.id for jc, _, _ in all_jc])
 
     # Imported jobs can share the same requisition ID. Keep the row with outreach
     # activity so its status, attempt history, and response link point to the same record.
@@ -421,6 +573,9 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
             "interview_scheduled_at": scheduled_str,
             "interview_link": jc.interview_link,
             "recruiter_update": recruiter_updates.get(jc.id),
+            # A claim from before a reset or a fresh outreach is not shown
+            "claim": claims.get(jc.id) if status not in UNCLAIMED_STAGE_STATUSES else None,
+            "claimable": status in CLAIMABLE_STATUSES,
             "updated_at": jc.updated_at.isoformat() if jc.updated_at else None,
         }))
 

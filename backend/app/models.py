@@ -441,6 +441,36 @@ class RecruiterUpdate(Base):
 
 
 # ============================================================
+# 5c. CANDIDATE_CLAIMS (Which recruiter claimed an interested candidate)
+# ============================================================
+class CandidateClaim(Base):
+    """The recruiter who claimed an interested candidate-job record.
+
+    One claim per record, first come first served (the unique key stops two recruiters
+    claiming at once). Claiming does not lock the candidate: any recruiter can still
+    give updates. Kept in its own table so claiming does not change `job_candidates.updated_at`.
+    """
+    __tablename__ = "candidate_claims"
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4,
+        doc="Primary key UUID for this claim."
+    )
+    job_candidate_id: Mapped[UUID] = mapped_column(
+        ForeignKey("job_candidates.id", ondelete="CASCADE"), nullable=False, unique=True, index=True,
+        doc="Candidate-job record that was claimed."
+    )
+    user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True,
+        doc="Recruiter who claimed the candidate."
+    )
+    claimed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False), default=ist_now, index=True,
+        doc="Timestamp when the candidate was claimed (IST)."
+    )
+
+
+# ============================================================
 # 6. RESET_PHONE_HISTORY (Persistent History for Contact History Manager)
 # ============================================================
 class ResetPhoneHistory(Base):

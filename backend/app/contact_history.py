@@ -14,7 +14,7 @@ from uuid import UUID
 from sqlalchemy import select, func, or_, delete
 from sqlalchemy.orm import Session
 
-from .models import Candidate, Job, JobCandidate, CandidateContact, ResetPhoneHistory, ist_now
+from .models import Candidate, Job, JobCandidate, CandidateContact, CandidateClaim, ResetPhoneHistory, ist_now
 from .tools_function import _clean_whatsapp_phone
 
 
@@ -335,6 +335,11 @@ def reset_phones_contact_history(
                     # 1. Delete all contact records from candidate_contacts
                     num_deleted_contacts = db.query(CandidateContact).filter(
                         CandidateContact.job_candidate_id.in_(jc_ids)
+                    ).delete(synchronize_session=False)
+
+                    # Claims belong to the old replies; the candidate can be claimed afresh
+                    db.query(CandidateClaim).filter(
+                        CandidateClaim.job_candidate_id.in_(jc_ids)
                     ).delete(synchronize_session=False)
 
                     # 2. Reset JobCandidate recruitment_status back to 'NEW'
