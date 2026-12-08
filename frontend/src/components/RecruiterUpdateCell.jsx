@@ -83,7 +83,7 @@ export default function RecruiterUpdateCell({ jobCandidateId, update, history, o
   };
 
   return (
-    <div className="space-y-1.5 min-w-[230px]">
+    <div className="space-y-1.5 min-w-[210px]">
       <RecruiterUpdateText update={update} history={history} showAuthor={showAuthor} />
       <select
         value={status}

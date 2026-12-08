@@ -37,7 +37,7 @@ export default function Dashboard() {
   } else if (!focusId && handledFocus) {
     setHandledFocus(null);
   }
-  const tableColumns = (adminView ? 12 : 11) + (exportMode ? 1 : 0);
+  const tableColumns = (adminView ? 10 : 9) + (exportMode ? 1 : 0);
 
   // Show a just-saved recruiter update straight away, without waiting for the next refresh
   const handleUpdateSaved = (jobCandidateId, update) => {
@@ -387,10 +387,10 @@ export default function Dashboard() {
         style={{ animationDelay: '2s', background: 'radial-gradient(circle, rgba(20,184,166,0.1) 0%, rgba(59,130,246,0.05) 40%, rgba(2,6,23,0) 70%)' }}
       ></div>
 
-      <Header />
+      <Header wide />
 
       <main className="relative z-10">
-        <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8">
+        <div className="mx-auto max-w-[1600px] px-5 py-8 sm:px-8">
           {/* Header row */}
           <div className="mb-8 flex flex-wrap items-end justify-between gap-6 animate-slide-up opacity-0-init animate-delay-100">
             <div>
@@ -637,7 +637,7 @@ export default function Dashboard() {
               )}
 
               <div className="overflow-auto max-h-[500px] custom-scrollbar pb-2 pr-1 relative">
-                <table className={`w-full ${adminView ? 'min-w-[1400px]' : 'min-w-[1280px]'} text-left border-collapse`}>
+                <table className={`w-full ${adminView ? 'min-w-[1300px]' : 'min-w-[1180px]'} text-left border-collapse`}>
                   <thead className="sticky top-0 bg-[#0B1121] z-10 before:absolute before:inset-0 before:bg-slate-900/50 before:-z-10 before:backdrop-blur-md">
                     <tr className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                       {exportMode && (
@@ -651,14 +651,12 @@ export default function Dashboard() {
                           />
                         </th>
                       )}
-                      <th className="pb-4 pt-4 pl-3 pr-4 border-b border-slate-700 whitespace-nowrap">Requisition ID</th>
-                      <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Candidate</th>
+                      <th className="pb-4 pt-4 pl-3 pr-3 border-b border-slate-700">Requisition ID</th>
+                      <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Candidate / WhatsApp</th>
                       <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Role</th>
-                      <th className="pb-4 pt-4 pr-4 border-b border-slate-700">WhatsApp</th>
-                      <th className="pb-4 pt-4 border-b border-slate-700">Delivery</th>
-                      <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Attempts</th>
+                      <th className="pb-4 pt-4 pr-4 border-b border-slate-700">Delivery</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Response Status</th>
-                      <th className="pb-4 pt-4 pl-3 pr-4 border-b border-slate-700 whitespace-nowrap">Claimed By</th>
+                      <th className="pb-4 pt-4 pl-3 pr-3 border-b border-slate-700">Claimed By</th>
                       <th className="pb-4 pt-4 border-b border-slate-700">Interview Slot / Link</th>
                       <th className="pb-4 pt-4 pl-4 pr-4 border-b border-slate-700">{adminView ? 'Recruiter Update' : 'Update'}</th>
                       {adminView && <th className="pb-4 pt-4 pr-4 border-b border-slate-700 whitespace-nowrap">Updated By</th>}
@@ -687,30 +685,29 @@ export default function Dashboard() {
                             />
                           </td>
                         )}
-                        <td className="py-4 pl-3 pr-4 font-mono text-xs text-slate-300 whitespace-nowrap rounded-l-lg">
+                        <td className="py-4 pl-3 pr-3 font-mono text-xs text-slate-300 whitespace-nowrap rounded-l-lg">
                           {cand.requisition_id || '—'}
                         </td>
-                        <td className="py-4 pr-4">
-                          <p className="font-bold text-white group-hover:text-brand transition-colors">{cand.name}</p>
+                        <td className="py-4 pr-4 max-w-[180px]">
+                          <p className="font-bold text-white break-words group-hover:text-brand transition-colors">{cand.name}</p>
+                          <p className="mt-0.5 font-mono text-[11px] text-slate-500">{cand.phone || '—'}</p>
                         </td>
-                        <td className="py-4 pr-4 font-medium text-slate-300">
+                        <td className="py-4 pr-4 max-w-[170px] font-medium text-slate-300 break-words">
                           {cand.role}
                         </td>
-                        <td className="py-4 pr-4 font-mono text-xs text-slate-400">
-                          {cand.phone || '—'}
-                        </td>
-                        <td className="py-4">
+                        <td className="py-4 pr-4">
                           {getDeliveryBadge(cand.delivery_status)}
-                        </td>
-                        <td className="py-4 pr-4 text-xs text-slate-300 min-w-28">
-                          {cand.outreach_attempts?.length
-                            ? cand.outreach_attempts.map(status => status.charAt(0) + status.slice(1).toLowerCase()).join(' \u2192 ')
-                            : 'Not attempted'}
+                          {/* Attempt history only adds something when there was more than one try */}
+                          {cand.outreach_attempts?.length > 1 && (
+                            <p className="mt-1 max-w-[140px] text-[11px] leading-snug text-slate-500">
+                              {cand.outreach_attempts.map(status => status.charAt(0) + status.slice(1).toLowerCase()).join(' \u2192 ')}
+                            </p>
+                          )}
                         </td>
                         <td className="py-4">
                           {getStatusBadge(cand.status, cand.delivery_status)}
                         </td>
-                        <td className="py-4 pl-3 pr-4">
+                        <td className="py-4 pl-3 pr-3">
                           <ClaimCell
                             jobCandidateId={cand.job_candidate_id}
                             claim={cand.claim}
@@ -766,14 +763,14 @@ export default function Dashboard() {
                           {cand.status === 'INTERVIEW_SCHEDULED' ? (
                             <button
                               onClick={() => navigate('/candidates')}
-                              className="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30 transition-all"
+                              className="whitespace-nowrap rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30 transition-all"
                             >
                               View in Candidates
                             </button>
                           ) : (
                             <button
                               onClick={() => navigate(`/outreach?candidateId=${cand.id}&jobCandidateId=${cand.job_candidate_id || ''}&name=${encodeURIComponent(cand.name || '')}&phone=${cand.phone || ''}`)}
-                              className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-700 hover:text-white transition-all shadow-sm"
+                              className="whitespace-nowrap rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-700 hover:text-white transition-all shadow-sm"
                             >
                               View Response
                             </button>

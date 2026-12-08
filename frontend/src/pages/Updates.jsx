@@ -74,10 +74,10 @@ export default function Updates() {
   return (
     <div className="relative min-h-screen w-full overflow-hidden antialiased pb-20">
       <div className="glow-bg top-[-30%] left-[-20%] animate-pulse-slow"></div>
-      <Header />
+      <Header wide />
 
       <main className="relative z-10">
-        <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8">
+        <div className="mx-auto max-w-[1600px] px-5 py-8 sm:px-8">
           <div className="mb-8 animate-slide-up opacity-0-init animate-delay-100">
             <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl text-white">
               {isAdmin ? 'Recruiter Updates' : 'Candidate Updates'}

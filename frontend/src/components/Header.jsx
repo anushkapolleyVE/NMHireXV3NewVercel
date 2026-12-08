@@ -2,7 +2,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import ClaimNotifications from './ClaimNotifications';
 
-export default function Header({ showNav = true }) {
+export default function Header({ showNav = true, wide = false }) {
   const location = useLocation();
   const navigate = useNavigate();
   const isAdmin = sessionStorage.getItem('userRole') === 'ADMIN';
@@ -37,7 +37,7 @@ export default function Header({ showNav = true }) {
 
   return (
     <header className="relative z-20 animate-slide-up opacity-0-init">
-      <div className="mx-auto max-w-7xl px-5 pt-6 sm:px-8">
+      <div className={`mx-auto ${wide ? 'max-w-[1600px]' : 'max-w-7xl'} px-5 pt-6 sm:px-8`}>
         <div className="glass-dark flex items-center justify-between rounded-2xl px-6 py-4">
           <Link to="/dashboard" className="flex items-center gap-3 group">
             <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-brand to-accent font-display text-base font-bold text-white shadow-[0_0_15px_rgba(59,130,246,0.5)]">
