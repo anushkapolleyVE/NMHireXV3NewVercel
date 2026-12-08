@@ -3,6 +3,8 @@ import Header from '../components/Header';
 import CandidateSearch from '../components/CandidateSearch';
 import RecruiterUpdateCell, { PreviousUpdates, RecruiterUpdateText } from '../components/RecruiterUpdateCell';
 import { getUserDashboard } from '../utils/api';
+import ClaimCell from '../components/ClaimCell';
+import { CLAIMED_EVENT } from '../utils/claims';
 import { formatUpdateTime, withSavedUpdate } from '../utils/recruiterUpdates';
 
 const STATUS_LABELS = {
@@ -41,6 +43,16 @@ export default function Updates() {
     return () => { active = false; };
   }, []);
 
+  // Show a claim straight away, whether made here, on the dashboard or from an alert
+  useEffect(() => {
+    const onClaimed = (event) => {
+      const { jobCandidateId, claim } = event.detail;
+      setRows((prev) => prev.map((row) => (row.job_candidate_id === jobCandidateId ? { ...row, claim } : row)));
+    };
+    window.addEventListener(CLAIMED_EVENT, onClaimed);
+    return () => window.removeEventListener(CLAIMED_EVENT, onClaimed);
+  }, []);
+
   const handleSaved = (jobCandidateId, update) => {
     setRows((prev) => prev.map((row) => (
       row.job_candidate_id === jobCandidateId ? withSavedUpdate(row, update) : row
@@ -54,10 +66,10 @@ export default function Updates() {
     if (filter === 'updated' && !row.recruiter_update) return false;
     if (!query) return true;
     const u = row.recruiter_update;
-    return [row.name, row.requisition_id, row.role, u?.status, u?.note, u?.updated_by]
-      .some((value) => (value || '').toLowerCase().includes(query));
+    return [row.name, row.requisition_id, row.role, row.phone, row.claim?.claimed_by, u?.status, u?.note, u?.updated_by]
+      .some((value) => String(value ?? '').toLowerCase().includes(query));
   });
-  const columns = 6;
+  const columns = 7;
 
   return (
     <div className="relative min-h-screen w-full overflow-hidden antialiased pb-20">
@@ -115,6 +127,7 @@ export default function Updates() {
                     <th className="py-4 pr-4">Candidate</th>
                     <th className="py-4 pr-4">Role</th>
                     <th className="py-4 pr-4">Response Status</th>
+                    <th className="py-4 pr-4 whitespace-nowrap">Claimed By</th>
                     <th className="py-4 pr-6">{isAdmin ? 'Latest Update' : 'Update'}</th>
                     <th className="py-4 pr-6 whitespace-nowrap">Updated By</th>
                   </tr>
@@ -137,6 +150,14 @@ export default function Updates() {
                       </td>
                       <td className="py-4 pr-4 text-slate-300">{row.role}</td>
                       <td className="py-4 pr-4 text-xs text-slate-300 whitespace-nowrap">{STATUS_LABELS[row.status] || row.status || '—'}</td>
+                      <td className="py-4 pr-4">
+                        <ClaimCell
+                          jobCandidateId={row.job_candidate_id}
+                          claim={row.claim}
+                          claimable={row.claimable}
+                          canClaim={!isAdmin}
+                        />
+                      </td>
                       <td className="py-4 pr-6">
                         {isAdmin ? (
                           <RecruiterUpdateText update={row.recruiter_update} showAuthor={false} />
