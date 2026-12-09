@@ -1721,7 +1721,7 @@ def schedule_candidate_interview(
         )
         if job_candidate.interview_link:
             message += f"\n🔗 Interview Link:\n{job_candidate.interview_link}\n"
-        message += f"\n🔄 Need to pick a new time? Reschedule here:\n{reschedule_link}\n"
+        # message += f"\n🔄 Need to pick a new time? Reschedule here:\n{reschedule_link}\n"
         message += "\nPlease be available a few minutes before the scheduled time."
 
     sent = _send_whatsapp_text_message(

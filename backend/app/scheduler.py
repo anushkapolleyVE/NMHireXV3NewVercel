@@ -136,7 +136,7 @@ def check_interview_reminders():
                         link = f"{frontend_url}/reschedule/{jc.reschedule_token}"
                         msg = (
                             f"Reminder: Your interview is in 24 hours at {time_str}.{teams_part}\n\n"
-                            f"To reschedule, visit: {link}"
+                            # f"To reschedule, visit: {link}"
                         )
                     else:
                         msg = f"Reminder: Your interview is in 24 hours at {time_str}.{teams_part}"
@@ -188,7 +188,7 @@ def check_interview_reminders():
                         link = f"{frontend_url}/reschedule/{jc.reschedule_token}"
                         msg = (
                             f"Reminder: Your interview is in 1 hour at {time_str}.{teams_part}\n\n"
-                            f"To reschedule, visit: {link}"
+                            # f"To reschedule, visit: {link}"
                         )
                     else:
                         msg = f"Reminder: Your interview is in 1 hour at {time_str}.{teams_part}"
