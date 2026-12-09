@@ -158,7 +158,7 @@ class Settings(BaseSettings):
     # ---------------------------------------------------------
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
-    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 540
     ADMIN_ACTION_PASSWORD: str = "admin@123"
     # Admin login account, created or updated at startup when both email and password are set
     ADMIN_EMAIL: str = ""
