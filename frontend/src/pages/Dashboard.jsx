@@ -120,6 +120,28 @@ export default function Dashboard() {
       .some(value => String(value ?? '').toLowerCase().includes(candidateQuery))
   );
 
+  // Searching an exact requisition ID shows how many candidates were reached for it, by outcome
+  const requisitionSummary = exactRequisition ? (() => {
+    const rows = candidatesList;
+    const count = test => rows.filter(test).length;
+    const isFailed = c => ['FAILED', 'INVALID_PHONE'].includes(c.delivery_status) || ['FAILED', 'FAILED_SEND', 'SKIPPED'].includes(c.status);
+    const outreached = rows.filter(c => c.delivery_status !== 'NOT_ATTEMPTED');
+    return {
+      id: rows[0]?.requisition_id || candidateSearch.trim(),
+      total: rows.length,
+      items: [
+        { label: 'Outreached', value: outreached.length, tone: 'text-white' },
+        { label: 'Scheduled', value: count(c => !isFailed(c) && ['INTERVIEW_SCHEDULED', 'INTERVIEW', 'INTERVIEW_COMPLETED'].includes(c.status)), tone: 'text-emerald-300' },
+        { label: 'Interested', value: count(c => !isFailed(c) && ['INTERESTED', 'INTERVIEW_LINK_SENT'].includes(c.status)), tone: 'text-teal-300' },
+        { label: 'Awaiting reply', value: count(c => !isFailed(c) && c.delivery_status !== 'NOT_ATTEMPTED' && (!c.status || ['CONTACTED', 'NEW'].includes(c.status))), tone: 'text-sky-300' },
+        { label: 'Not interested', value: count(c => !isFailed(c) && c.status === 'NOT_INTERESTED'), tone: 'text-slate-300' },
+        { label: 'Failed / invalid', value: count(isFailed), tone: 'text-rose-300' },
+        { label: 'Claimed', value: count(c => c.claim), tone: 'text-amber-300' },
+      ],
+      notAttempted: rows.length - outreached.length,
+    };
+  })() : null;
+
   // The alert's own record, or (if the dashboard shows a different record for them) the same phone
   const highlightedRow = highlight && (
     candidatesList.find(candidate => candidate.job_candidate_id === highlight.id)
@@ -582,6 +604,28 @@ export default function Dashboard() {
               </div>
 
               <CandidateSearch value={candidateSearch} onChange={setCandidateSearch} suggestions={searchSuggestions} placeholder={adminView ? 'Search by requisition ID, candidate, recruiter or update' : 'Search by requisition ID, candidate or update'} className="mb-5 max-w-sm" />
+
+              {requisitionSummary && (
+                <div className="mb-5 rounded-2xl border border-slate-700/70 bg-slate-900/60 p-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <p className="text-sm font-bold text-white">
+                      Requisition <span className="font-mono text-brand-soft">{requisitionSummary.id}</span>
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {requisitionSummary.total} candidate{requisitionSummary.total === 1 ? '' : 's'} in total
+                      {requisitionSummary.notAttempted > 0 && ` · ${requisitionSummary.notAttempted} not contacted yet`}
+                    </p>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                    {requisitionSummary.items.map(item => (
+                      <div key={item.label} className="rounded-xl bg-slate-800/60 px-3 py-2.5 ring-1 ring-slate-700/60">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{item.label}</p>
+                        <p className={`mt-0.5 font-display text-2xl font-bold ${item.tone}`}>{item.value}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {exportMode && (
                 <div className="mb-5 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">

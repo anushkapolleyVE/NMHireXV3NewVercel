@@ -367,7 +367,7 @@ class CandidateContact(Base):
     external_message_id: Mapped[str | None] = mapped_column(
         String(255), index=True,
         doc="Provider-assigned message ID for delivery status tracking."
-    )
+       )
     status: Mapped[str | None] = mapped_column(
         String(50),
         doc="Delivery status ('SENT', 'DELIVERED', 'READ', 'FAILED', 'RECEIVED')."
