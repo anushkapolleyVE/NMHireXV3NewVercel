@@ -1,6 +1,7 @@
 """Automated WhatsApp Interview Reminder Scheduler.
 
-This module provides background scheduled reminder dispatches for upcoming interviews.
+This module provides background scheduled reminder dispatches for upcoming interviews, and
+daily reminders for interested candidates who have not booked yet (`check_schedule_reminders`).
 It is executed periodically (every 30 seconds) by an asynchronous background task
 started in FastAPI's application lifespan (`main.py`).
 
@@ -29,8 +30,24 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 from .database import SessionLocal
 from .models import JobCandidate, Candidate, CandidateContact
-from .tools_function import _outreach_attempts, _send_whatsapp_text_message, _template_delivery_status
+from .tools_function import (
+    SCHEDULE_REMINDER_DAYS,
+    SCHEDULE_REMINDER_STATUSES,
+    _interest_times,
+    _outreach_attempts,
+    _send_schedule_reminder_message,
+    _send_whatsapp_text_message,
+    _template_delivery_status,
+)
 from .config import settings
+
+SCHEDULE_REMINDER_INTERVAL = datetime.timedelta(hours=24)
+# How late the final reminder may still go out (e.g. after a restart)
+SCHEDULE_REMINDER_GRACE = datetime.timedelta(hours=1)
+# Wait between attempts when WhatsApp rejects a reminder
+SCHEDULE_REMINDER_RETRY = datetime.timedelta(hours=1)
+# job_candidate id -> earliest next attempt after a failed send (per process)
+_schedule_retry_after: dict = {}
 
 
 def check_interview_reminders():
@@ -223,4 +240,98 @@ def check_interview_reminders():
         db.rollback()
     finally:
         # Guarantee session closure to avoid database connection pool exhaustion
+        db.close()
+
+
+def check_schedule_reminders():
+    """Remind interested candidates who have not booked an interview to pick a slot.
+
+    One WhatsApp reminder every 24 hours, counted from the candidate's latest "interested" reply,
+    for `SCHEDULE_REMINDER_DAYS` days. Booking or declining takes the candidate out of the query.
+    Reminders missed while the server was down are not sent in a burst: only the current one goes out.
+    """
+    db: Session = SessionLocal()
+    try:
+        now = datetime.datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None)
+        pending = db.query(JobCandidate).filter(
+            JobCandidate.recruitment_status.in_(SCHEDULE_REMINDER_STATUSES),
+            JobCandidate.interview_scheduled_at.is_(None),
+            JobCandidate.schedule_reminder_count < SCHEDULE_REMINDER_DAYS,
+        ).all()
+        ids = [jc.id for jc in pending]
+        interest = _interest_times(db, ids)
+        attempts_by_candidate = _outreach_attempts(db, ids)
+
+        for jc in pending:
+            interested_at = interest.get(jc.id)
+            if not interested_at:
+                continue
+            now = datetime.datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None)
+            elapsed = now - interested_at
+            if elapsed > SCHEDULE_REMINDER_INTERVAL * SCHEDULE_REMINDER_DAYS + SCHEDULE_REMINDER_GRACE:
+                continue
+
+            # Which 24-hour period we are in, and which one the last reminder belonged to
+            period = elapsed // SCHEDULE_REMINDER_INTERVAL
+            last_sent = jc.last_schedule_reminder_at
+            last_period = (last_sent - interested_at) // SCHEDULE_REMINDER_INTERVAL if last_sent else 0
+            if period < 1 or last_period >= period:
+                continue
+            if now < _schedule_retry_after.get(jc.id, now):
+                continue
+            if _template_delivery_status(attempts_by_candidate.get(jc.id, []), jc.recruitment_status) == "FAILED":
+                continue
+            candidate = db.get(Candidate, jc.candidate_id)
+            if not candidate or not candidate.phone:
+                continue
+
+            # ATOMIC CLAIM: only one worker wins, and only if the candidate still has not booked.
+            # updated_at is kept as is: it decides which job an incoming reply is matched to.
+            current = jc.schedule_reminder_count
+            claimed = db.query(JobCandidate).filter(
+                JobCandidate.id == jc.id,
+                JobCandidate.schedule_reminder_count == current,
+                JobCandidate.recruitment_status.in_(SCHEDULE_REMINDER_STATUSES),
+                JobCandidate.interview_scheduled_at.is_(None),
+            ).update({
+                JobCandidate.schedule_reminder_count: current + 1,
+                JobCandidate.last_schedule_reminder_at: now,
+                JobCandidate.updated_at: JobCandidate.updated_at,
+            }, synchronize_session=False)
+            db.commit()
+            if not claimed:
+                continue
+
+            if _send_schedule_reminder_message(candidate.phone, str(jc.id)):
+                _schedule_retry_after.pop(jc.id, None)
+                db.add(
+                    CandidateContact(
+                        job_candidate_id=jc.id,
+                        channel="WHATSAPP",
+                        message_type="OUTBOUND",
+                        message=f"Interview scheduling reminder {current + 1}/{SCHEDULE_REMINDER_DAYS} sent",
+                        provider="NMVE",
+                        status="SENT",
+                        sent_at=now,
+                    )
+                )
+                print(f"[SCHEDULER] Schedule reminder {current + 1}/{SCHEDULE_REMINDER_DAYS} sent to {candidate.phone}")
+            else:
+                # Undo our own claim only (a new reply may have reset the count meanwhile)
+                _schedule_retry_after[jc.id] = now + SCHEDULE_REMINDER_RETRY
+                db.query(JobCandidate).filter(
+                    JobCandidate.id == jc.id,
+                    JobCandidate.schedule_reminder_count == current + 1,
+                    JobCandidate.last_schedule_reminder_at == now,
+                ).update({
+                    JobCandidate.schedule_reminder_count: current,
+                    JobCandidate.last_schedule_reminder_at: last_sent,
+                    JobCandidate.updated_at: JobCandidate.updated_at,
+                }, synchronize_session=False)
+                print(f"[SCHEDULER] Failed to deliver schedule reminder to {candidate.phone}")
+            db.commit()
+    except Exception as e:
+        print(f"[SCHEDULER ERROR] Error in check_schedule_reminders: {e}")
+        db.rollback()
+    finally:
         db.close()

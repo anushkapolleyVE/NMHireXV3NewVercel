@@ -10,7 +10,7 @@ from .auth import ensure_admin_user
 from .config import settings
 from .database import engine, ensure_ist_datetime_columns
 from .models import Base
-from .scheduler import check_interview_reminders
+from .scheduler import check_interview_reminders, check_schedule_reminders
 
 
 @asynccontextmanager
@@ -29,6 +29,18 @@ async def lifespan(app: FastAPI):
                     "CREATE INDEX IF NOT EXISTS ix_candidates_requisition_id ON candidates (requisition_id)"
                 )
             )
+            conn.execute(
+                text(
+                    "ALTER TABLE job_candidates ADD COLUMN IF NOT EXISTS "
+                    "schedule_reminder_count INTEGER NOT NULL DEFAULT 0"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE job_candidates ADD COLUMN IF NOT EXISTS "
+                    "last_schedule_reminder_at TIMESTAMP"
+                )
+            )
     ensure_ist_datetime_columns()
     ensure_admin_user()
 
@@ -40,11 +52,25 @@ async def lifespan(app: FastAPI):
                 print(f"Scheduler error: {e}")
             await asyncio.sleep(30)
 
-    task = asyncio.create_task(run_scheduler())
+    # Separate loop: a slow batch of sends here must not delay the interview reminders above,
+    # which only fire within a 2-minute window.
+    async def run_schedule_reminders():
+        while True:
+            try:
+                await asyncio.to_thread(check_schedule_reminders)
+            except Exception as e:
+                print(f"Schedule reminder error: {e}")
+            await asyncio.sleep(300)
+
+    tasks = [
+        asyncio.create_task(run_scheduler()),
+        asyncio.create_task(run_schedule_reminders()),
+    ]
     try:
         yield
     finally:
-        task.cancel()
+        for task in tasks:
+            task.cancel()
 
 
 app = FastAPI(

@@ -901,6 +901,8 @@ export default function ContactHistoryManager() {
                                   </div>
                                   <div className="text-[11px] text-slate-500">
                                     Req: {job.requisition_id || 'N/A'} • Contacts: {job.contact_count}
+                                    {['INTERESTED', 'INTERVIEW_LINK_SENT'].includes(job.recruitment_status) &&
+                                      ` • Reminders sent: ${job.schedule_reminder_count ?? 0}/${job.schedule_reminder_limit ?? 7}`}
                                   </div>
                                 </div>
                                 <span

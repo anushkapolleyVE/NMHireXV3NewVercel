@@ -15,7 +15,7 @@ from sqlalchemy import select, func, or_, delete
 from sqlalchemy.orm import Session
 
 from .models import Candidate, Job, JobCandidate, CandidateContact, CandidateClaim, ResetPhoneHistory, ist_now
-from .tools_function import _clean_whatsapp_phone
+from .tools_function import SCHEDULE_REMINDER_DAYS, _clean_whatsapp_phone
 
 
 def normalize_phone_input(raw_phone: str) -> dict:
@@ -190,6 +190,8 @@ def lookup_candidate_contact_info(db: Session, phones: list[str]) -> list[dict]:
                     "contact_count": contacts_count,
                     "reminder_24h_sent": jc.reminder_24h_sent,
                     "reminder_1h_sent": jc.reminder_1h_sent,
+                    "schedule_reminder_count": jc.schedule_reminder_count or 0,
+                    "schedule_reminder_limit": SCHEDULE_REMINDER_DAYS,
                 })
 
             # Record in history as FOUND
@@ -256,6 +258,8 @@ def reset_phones_contact_history(
                 JobCandidate.recruitment_status: "NEW",
                 JobCandidate.reminder_24h_sent: False,
                 JobCandidate.reminder_1h_sent: False,
+                JobCandidate.schedule_reminder_count: 0,
+                JobCandidate.last_schedule_reminder_at: None,
                 JobCandidate.interview_scheduled_at: None,
                 JobCandidate.reschedule_token: None,
             }, synchronize_session=False)
@@ -347,6 +351,8 @@ def reset_phones_contact_history(
                         jc.recruitment_status = "NEW"
                         jc.reminder_24h_sent = False
                         jc.reminder_1h_sent = False
+                        jc.schedule_reminder_count = 0
+                        jc.last_schedule_reminder_at = None
                         jc.interview_scheduled_at = None
                         jc.reschedule_token = None
 
