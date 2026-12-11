@@ -13,6 +13,7 @@ import Reschedule from './pages/Reschedule';
 import WhatsAppGateway from './pages/WhatsAppGateway';
 import ContactHistoryManager from './pages/ContactHistoryManager';
 import Updates from './pages/Updates';
+import InterviewResults from './pages/InterviewResults';
 import ClaimAlerts from './components/ClaimAlerts';
 
 // Only admins may open these pages; everyone else goes back to the dashboard.
@@ -33,6 +34,7 @@ function App() {
 
       <Route path="/candidates" element={<Candidates />} />
       <Route path="/updates" element={<Updates />} />
+      <Route path="/interview-results" element={<InterviewResults />} />
       <Route path="/job-descriptions" element={<Navigate to="/dashboard" replace />} />
       <Route path="/outreach" element={<Outreach />} />
       <Route path="/outreach/send" element={<OutreachSend />} />

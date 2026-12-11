@@ -635,6 +635,16 @@ export const saveRecruiterUpdate = async (jobCandidateId, { status = '', note = 
   return response.json();
 };
 
+// Interview and test results for candidates who took them between two dates (YYYY-MM-DD)
+export const getInterviewResults = async (startDate, endDate) => {
+  const params = new URLSearchParams({ start_date: startDate, end_date: endDate });
+  const response = await fetch(`${API_BASE_URL}/user/interview-results?${params}`, { headers: getHeaders() });
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, 'Failed to load interview results.'));
+  }
+  return response.json();
+};
+
 // Interested candidates nobody has claimed yet (polled for notifications)
 export const getUnclaimedCandidates = async () => {
   const response = await fetch(`${API_BASE_URL}/user/claims/unclaimed`, { headers: getHeaders() });

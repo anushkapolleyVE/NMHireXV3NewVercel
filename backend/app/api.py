@@ -3013,6 +3013,8 @@ from .gateway_service import (
     add_candidate,
     fetch_joined_interview_data,
 )
+from .interview_results import get_interview_results
+from datetime import date as CalendarDate
 
 
 def _handle_gateway_exception(exc: Exception):
@@ -3180,6 +3182,29 @@ def api_get_gateway_interview_results(
         return fetch_interview_results(filters, auto_paginate=auto_paginate)
     except Exception as exc:
         _handle_gateway_exception(exc)
+
+
+@router.get("/user/interview-results")
+def api_user_interview_results(
+    start_date: CalendarDate = Query(..., description="First day (YYYY-MM-DD)."),
+    end_date: CalendarDate = Query(..., description="Last day (YYYY-MM-DD)."),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Interview and test results for candidates who took them between two dates."""
+    try:
+        return get_interview_results(db, start_date, end_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except GatewayForbiddenError:
+        raise HTTPException(
+            status_code=502,
+            detail="Interview results can't load yet: the server's API key isn't allowed to read "
+                   "them from the interview platform. Add a key with the interviews:read permission "
+                   "as NMHIREX_INTERVIEWS_API_KEY in the backend settings.",
+        )
+    except GatewayError as exc:
+        raise HTTPException(status_code=502, detail=f"Couldn't load interview results: {exc.message}")
 
 
 @router.get("/gateway/interviews-joined", dependencies=[Depends(require_admin)])

@@ -255,6 +255,8 @@ class Settings(BaseSettings):
     # Bearer token in format wa_live_<keyId>_<secret> (Used strictly for Gateway & /addcandidates)
     NMHIREX_GATEWAY_API_KEY: str = ""
     NMHIREX_API_KEY: str = ""
+    # Optional key with the interviews:read scope, for the Interview Results page
+    NMHIREX_INTERVIEWS_API_KEY: str = ""
     NMHIREX_GATEWAY_TIMEOUT_SECONDS: int = 25
     # Default requisition ID if not provided by candidate or job (e.g. 506)
     NMHIREX_DEFAULT_REQUISITION_ID: int = 506
