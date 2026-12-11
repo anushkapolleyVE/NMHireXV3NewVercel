@@ -384,6 +384,7 @@ export default function Dashboard() {
       { header: 'Delivery', value: c => deliveryLabel(c.delivery_status) },
       { header: 'Attempts', value: c => attemptsLabel(c.outreach_attempts) },
       { header: 'Response Status', value: c => responseLabel(c.status, c.delivery_status) },
+      { header: 'Scheduling Reminders Sent', value: c => c.schedule_reminder_count ?? 0 },
       { header: 'Claimed By', value: c => c.claim?.claimed_by || '' },
       { header: 'Claimed At', value: c => formatUpdateTime(c.claim?.claimed_at) },
       { header: 'Interview Slot', value: c => formatScheduledDate(c.interview_scheduled_at) || '' },
@@ -832,6 +833,14 @@ export default function Dashboard() {
                         </td>
                         <td className="py-4">
                           {getStatusBadge(cand.status, cand.delivery_status)}
+                          {responseLabel(cand.status, cand.delivery_status) === 'Interested' && !cand.interview_scheduled_at && (
+                            <p
+                              className="mt-1 text-[11px] leading-snug text-slate-500 whitespace-nowrap"
+                              title="Daily WhatsApp reminders sent asking the candidate to pick an interview slot"
+                            >
+                              Reminders sent: {cand.schedule_reminder_count ?? 0}/{cand.schedule_reminder_limit ?? 7}
+                            </p>
+                          )}
                         </td>
                         <td className="py-4 pl-3 pr-3">
                           <ClaimCell

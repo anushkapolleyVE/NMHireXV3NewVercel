@@ -316,6 +316,10 @@ CLAIMABLE_LIST_LIMIT = 50
 # Fresh "interested" replies ring an alert; scheduled ones only wait in the bell list
 ALERT_STATUSES = ("INTERESTED", "INTERVIEW_LINK_SENT")
 ALERT_WINDOW = timedelta(hours=6)
+# Interested candidates who have not booked get one reminder every 24 hours for this many days
+SCHEDULE_REMINDER_DAYS = 7
+SCHEDULE_REMINDER_STATUSES = ("INTERESTED", "INTERVIEW_LINK_SENT")
+
 # Stages before a candidate replies interested: any claim stored for them is from an earlier round
 UNCLAIMED_STAGE_STATUSES = {"NEW", "CONTACTED", "FAILED", "SKIPPED", "INVALID_PHONE", "SKIPPED_INVALID_PHONE", "PENDING_OUTREACH", "SHORTLISTED"}
 
@@ -572,6 +576,8 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
             # A claim from before a reset or a fresh outreach is not shown
             "claim": claims.get(jc.id) if status not in UNCLAIMED_STAGE_STATUSES else None,
             "claimable": status in CLAIMABLE_STATUSES,
+            "schedule_reminder_count": jc.schedule_reminder_count or 0,
+            "schedule_reminder_limit": SCHEDULE_REMINDER_DAYS,
             "updated_at": jc.updated_at.isoformat() if jc.updated_at else None,
         }))
 
@@ -1046,6 +1052,22 @@ def _send_whatsapp_cta_message(
     return _send_whatsapp_text_message(
         clean_phone,
         text_message,
+    )
+
+
+def _send_schedule_reminder_message(
+    raw_phone: str,
+    job_candidate_id: str,
+):
+    """Remind an interested candidate to pick an interview slot (same link as the CTA message)."""
+    frontend_url = (getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
+    if not frontend_url or "localhost" in frontend_url or "127.0.0.1" in frontend_url:
+        frontend_url = "https://nmhirexv3.vestaging.in"
+    return _send_whatsapp_text_message(
+        raw_phone,
+        "Hi! Just a friendly reminder that you haven't picked your interview slot yet. 😊\n\n"
+        "Please select your preferred date and time using the link below:\n\n"
+        f"{frontend_url}/schedule/{job_candidate_id}",
     )
 
 
@@ -1540,6 +1562,9 @@ def handle_whatsapp_webhook(
     if intent == "INTERESTED":
         print(f"WEBHOOK: Candidate is INTERESTED, updating status and sending CTA to {target_phone}...")
         job_candidate.recruitment_status = "INTERESTED"
+        # A new "interested" reply starts a fresh 7-day reminder window
+        job_candidate.schedule_reminder_count = 0
+        job_candidate.last_schedule_reminder_at = None
         db.commit()
 
         sent = _send_whatsapp_cta_message(

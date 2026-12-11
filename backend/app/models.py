@@ -309,6 +309,14 @@ class JobCandidate(Base):
         Boolean, default=False,
         doc="Atomic flag indicating if the 1-hour WhatsApp reminder was dispatched."
     )
+    schedule_reminder_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False,
+        doc="How many 'please pick an interview slot' reminders were sent since the candidate replied interested."
+    )
+    last_schedule_reminder_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False), nullable=True,
+        doc="When the latest 'please pick an interview slot' reminder was sent (IST)."
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), default=ist_now,
         doc="Timestamp when candidate was associated with the job (IST)."
