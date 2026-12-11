@@ -160,6 +160,33 @@ export default function Dashboard() {
   }, [highlightedRow, highlight, setSearchParams]);
 
   // Suggestions for the search box: each requisition ID once (with its role and candidate count), then candidate names
+  // Overview of every requisition on the dashboard and of claims overall
+  const requisitionOverview = (() => {
+    const byId = new Map();
+    let withoutId = 0;
+    allCandidates.forEach(candidate => {
+      const id = String(candidate.requisition_id ?? '').trim();
+      if (!id) { withoutId += 1; return; }
+      const entry = byId.get(id) || { id, total: 0, claimed: 0, waiting: 0 };
+      entry.total += 1;
+      if (candidate.claim) entry.claimed += 1;
+      else if (candidate.claimable) entry.waiting += 1;
+      byId.set(id, entry);
+    });
+    const list = [...byId.values()].sort((a, b) => b.total - a.total || a.id.localeCompare(b.id, undefined, { numeric: true }));
+    return {
+      list,
+      withoutId,
+      claimed: allCandidates.filter(candidate => candidate.claim).length,
+      waiting: allCandidates.filter(candidate => !candidate.claim && candidate.claimable).length,
+    };
+  })();
+
+  const showRequisition = id => {
+    setCandidateSearch(id);
+    document.getElementById('live-funnel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const requisitionSuggestions = new Map();
   allCandidates.forEach(candidate => {
     const id = String(candidate.requisition_id ?? '').trim();
@@ -567,8 +594,63 @@ export default function Dashboard() {
             </div>
           </section>
 
+          {/* Requisitions overview: how many requisition IDs, which ones, and claims overall */}
+          {!loading && (
+            <section className="mt-8 glass-dark rounded-[24px] p-6 sm:p-8 animate-slide-up opacity-0-init animate-delay-200">
+              <div className="flex flex-wrap items-start justify-between gap-6">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-[0.15em] text-slate-400">Requisitions</p>
+                  <h2 className="mt-1 font-display text-2xl font-bold text-white">Requisition overview</h2>
+                  <p className="mt-1 text-sm text-slate-400">Click a requisition ID to see its candidates below.</p>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <div className="rounded-2xl bg-slate-800/60 px-5 py-3 ring-1 ring-slate-700/60">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Requisition IDs</p>
+                    <p className="mt-0.5 font-display text-3xl font-bold text-white">{requisitionOverview.list.length}</p>
+                  </div>
+                  <div className="rounded-2xl bg-slate-800/60 px-5 py-3 ring-1 ring-amber-500/30">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Claimed</p>
+                    <p className="mt-0.5 font-display text-3xl font-bold text-amber-300">{requisitionOverview.claimed}</p>
+                  </div>
+                  <div className="rounded-2xl bg-slate-800/60 px-5 py-3 ring-1 ring-emerald-500/30">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Waiting to be claimed</p>
+                    <p className="mt-0.5 font-display text-3xl font-bold text-emerald-300">{requisitionOverview.waiting}</p>
+                  </div>
+                </div>
+              </div>
+
+              {requisitionOverview.list.length > 0 ? (
+                <div className="mt-5 flex max-h-56 flex-wrap gap-2 overflow-y-auto pr-1 custom-scrollbar">
+                  {requisitionOverview.list.map(req => (
+                    <button
+                      key={req.id}
+                      type="button"
+                      onClick={() => showRequisition(req.id)}
+                      title={`${req.total} candidates · ${req.claimed} claimed · ${req.waiting} waiting to be claimed`}
+                      className={`flex items-center gap-2 rounded-xl px-3 py-2 text-left ring-1 transition-all hover:bg-slate-700/70 hover:ring-brand/50 ${candidateQuery === req.id.toLowerCase() ? 'bg-brand/15 ring-brand/60' : 'bg-slate-800/60 ring-slate-700/60'}`}
+                    >
+                      <span className="font-mono text-sm font-bold text-white">{req.id}</span>
+                      <span className="rounded-md bg-slate-900/80 px-1.5 py-0.5 text-[11px] font-semibold text-slate-300">{req.total}</span>
+                      {req.claimed > 0 && (
+                        <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-300">{req.claimed} claimed</span>
+                      )}
+                      {req.waiting > 0 && (
+                        <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-300">{req.waiting} waiting</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-5 text-sm text-slate-500">No requisition IDs yet.</p>
+              )}
+              {requisitionOverview.withoutId > 0 && (
+                <p className="mt-3 text-xs text-slate-500">{requisitionOverview.withoutId} candidate{requisitionOverview.withoutId === 1 ? '' : 's'} without a requisition ID.</p>
+              )}
+            </section>
+          )}
+
           {/* Outreach Pipeline Table */}
-          <div className="mt-8 grid gap-6 lg:grid-cols-12 animate-slide-up opacity-0-init animate-delay-300">
+          <div id="live-funnel" className="mt-8 grid gap-6 lg:grid-cols-12 animate-slide-up opacity-0-init animate-delay-300">
             <section className="glass-dark rounded-[24px] p-6 sm:p-8 lg:col-span-12">
               <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
                 <div>
