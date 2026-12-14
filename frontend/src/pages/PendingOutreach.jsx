@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Header from '../components/Header';
 import CandidateSearch from '../components/CandidateSearch';
+import { ScreeningBadge, CvLink, CommentsExpander } from '../components/ScreeningInfo';
 import { getPendingOutreach, sendPendingOutreach, getFailedOutreach, retryFailedOutreach } from '../utils/api';
 
 // Official WhatsApp Logo SVG
@@ -367,6 +368,7 @@ export default function PendingOutreach({ failed = false }) {
                     <th className="px-4 py-3.5 text-left min-w-[140px]">Phone Number</th>
                     <th className="px-4 py-3.5 text-left min-w-[160px]">Email</th>
                     <th className="px-4 py-3.5 text-left min-w-[150px]">Company & Exp</th>
+                    <th className="px-4 py-3.5 text-left min-w-[150px]">CV & Comments</th>
                     <th className="px-4 py-3.5 text-left w-36">Status</th>
                     {failed && <th className="px-4 py-3.5 text-left">Attempts</th>}
                     <th className="px-4 py-3.5 text-right w-24">Action</th>
@@ -399,6 +401,10 @@ export default function PendingOutreach({ failed = false }) {
 
                         {/* Name & Role */}
                         <td className="px-4 py-3.5">
+                          {/* CV screening status mark (OK / Needs review) */}
+                          {candidate.screening_status && (
+                            <div className="mb-1.5"><ScreeningBadge status={candidate.screening_status} /></div>
+                          )}
                           <p className="font-semibold text-white group-hover:text-[#25D366] transition-colors">
                             {candidate.name}
                           </p>
@@ -431,6 +437,14 @@ export default function PendingOutreach({ failed = false }) {
                               {candidate.experience} yr{Number(candidate.experience) === 1 ? '' : 's'} exp
                             </p>
                           )}
+                        </td>
+
+                        {/* CV link + comments (clicks here must not toggle row selection) */}
+                        <td className="px-4 py-3.5 align-top" onClick={e => e.stopPropagation()}>
+                          <div className="flex flex-col items-start gap-2">
+                            <CvLink href={candidate.cv_link} />
+                            <CommentsExpander comments={candidate.comments} panelClassName="w-72" />
+                          </div>
                         </td>
 
                         {/* Status Badge */}
