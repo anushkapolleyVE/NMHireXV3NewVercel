@@ -1764,6 +1764,7 @@ from .tools_function import (
     claim_candidate,
     ClaimConflict,
     get_unclaimed_candidates,
+    hidden_from_recruiter,
     get_job_candidates,
     get_outreach_candidates,
     get_user_dashboard,
@@ -2308,7 +2309,8 @@ def api_user_candidates(
         list[dict]: Array of candidate profiles ranked by matching score.
     """
     try:
-        return get_user_job_candidates(db, user.id, job_id)
+        hidden = hidden_from_recruiter(db, user)
+        return [row for row in get_user_job_candidates(db, user.id, job_id) if row["job_candidate_id"] not in hidden]
     except PermissionError:
         raise HTTPException(status_code=403, detail="Not your job")
 
@@ -2323,7 +2325,22 @@ def api_user_dashboard(
     Returns:
         dict: Aggregate statistics (invites sent, interested, scheduled, delivery rates).
     """
-    return get_user_dashboard(db, user.id)
+    data = get_user_dashboard(db, user.id)
+    hidden = hidden_from_recruiter(db, user)
+    rows = data["recent_candidates"]
+    # Totals still count other recruiters' claimed candidates, but carry no personal details
+    data["claimed_by_others"] = [
+        {
+            "requisition_id": row["requisition_id"],
+            "status": row["status"],
+            "delivery_status": row["delivery_status"],
+            "claimable": row["claimable"],
+            "claim": True,
+        }
+        for row in rows if row["job_candidate_id"] in hidden
+    ]
+    data["recent_candidates"] = [row for row in rows if row["job_candidate_id"] not in hidden]
+    return data
 
 
 class RecruiterUpdateRequest(BaseModel):
@@ -2387,7 +2404,9 @@ def api_user_outreach(
     Returns:
         list[dict]: Candidate pipeline records with latest inbound reply and delivery statuses.
     """
-    return get_outreach_candidates(db, user.id, candidate_id=candidate_id)
+    hidden = hidden_from_recruiter(db, user)
+    rows = get_outreach_candidates(db, user.id, candidate_id=candidate_id)
+    return [row for row in rows if str(row.get("job_candidate_id")) not in hidden]
 
 
 @router.get("/user/candidates")
@@ -2400,7 +2419,8 @@ def api_user_all_candidates(
     Returns:
         list[dict]: Array of distinct candidate profiles currently in interview workflow.
     """
-    return get_all_candidates(db, user.id)
+    hidden = hidden_from_recruiter(db, user)
+    return [row for row in get_all_candidates(db, user.id) if row["job_candidate_id"] not in hidden]
 
 # ============================================================
 # CANDIDATE SELF-SCHEDULING & RESCHEDULING ENGINE
@@ -3193,7 +3213,11 @@ def api_user_interview_results(
 ):
     """Interview and test results for candidates who took them between two dates."""
     try:
-        return get_interview_results(db, start_date, end_date)
+        data = get_interview_results(db, start_date, end_date)
+        hidden = hidden_from_recruiter(db, user)
+        data["results"] = [row for row in data["results"] if row["hirex"]["job_candidate_id"] not in hidden]
+        data["total"] = len(data["results"])
+        return data
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except GatewayForbiddenError:

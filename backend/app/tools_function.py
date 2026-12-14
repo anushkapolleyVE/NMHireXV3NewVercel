@@ -374,6 +374,25 @@ def _claim_dict(claim: CandidateClaim, name: str | None) -> dict:
     }
 
 
+def hidden_from_recruiter(db: Session, user: User) -> set[str]:
+    """IDs of candidate-job records another recruiter has claimed; a recruiter must not see these.
+
+    Admins see everyone.
+    """
+    if (user.role or "").upper() == "ADMIN":
+        return set()
+    rows = db.execute(
+        select(CandidateClaim.job_candidate_id, JobCandidate.recruitment_status)
+        .join(JobCandidate, JobCandidate.id == CandidateClaim.job_candidate_id)
+    ).all()
+    claims = _claims_for(db, [jc_id for jc_id, status in rows if status not in UNCLAIMED_STAGE_STATUSES])
+    return {
+        str(jc_id)
+        for jc_id, claim in claims.items()
+        if claim["claimed_by_id"] != str(user.id)
+    }
+
+
 class ClaimConflict(Exception):
     """The candidate was already claimed by another recruiter."""
 

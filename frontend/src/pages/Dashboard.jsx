@@ -123,9 +123,11 @@ export default function Dashboard() {
 
   const candidateQuery = candidateSearch.trim().toLowerCase();
   const allCandidates = dashboardData?.recent_candidates || [];
+  // Totals also count candidates other recruiters claimed; the server sends no details for those
+  const countedCandidates = [...allCandidates, ...(dashboardData?.claimed_by_others || [])];
   // A search that is exactly a requisition ID shows only that requisition's candidates (1310 does not also bring 13105)
   const exactRequisition = candidateQuery
-    && allCandidates.some(candidate => String(candidate.requisition_id ?? '').trim().toLowerCase() === candidateQuery);
+    && countedCandidates.some(candidate => String(candidate.requisition_id ?? '').trim().toLowerCase() === candidateQuery);
   const matchingCandidates = allCandidates.filter(candidate => exactRequisition
     ? String(candidate.requisition_id ?? '').trim().toLowerCase() === candidateQuery
     : [candidate.phone, candidate.requisition_id, candidate.name, candidate.role, candidate.claim?.claimed_by, candidate.recruiter_update?.updated_by, candidate.recruiter_update?.status, candidate.recruiter_update?.note]
@@ -155,7 +157,7 @@ export default function Dashboard() {
   // Searching an exact requisition ID shows how many candidates were reached for it, by outcome
   const requisitionSummary = exactRequisition ? (() => {
     // Counts cover the whole requisition, including candidates other recruiters claimed
-    const rows = matchingCandidates;
+    const rows = countedCandidates.filter(c => String(c.requisition_id ?? '').trim().toLowerCase() === candidateQuery);
     const count = test => rows.filter(test).length;
     const isFailed = c => ['FAILED', 'INVALID_PHONE'].includes(c.delivery_status) || ['FAILED', 'FAILED_SEND', 'SKIPPED'].includes(c.status);
     const outreached = rows.filter(c => c.delivery_status !== 'NOT_ATTEMPTED');
@@ -197,7 +199,7 @@ export default function Dashboard() {
   const requisitionOverview = (() => {
     const byId = new Map();
     let withoutId = 0;
-    allCandidates.forEach(candidate => {
+    countedCandidates.forEach(candidate => {
       const id = String(candidate.requisition_id ?? '').trim();
       if (!id) { withoutId += 1; return; }
       const entry = byId.get(id) || { id, total: 0, claimed: 0, waiting: 0 };
@@ -210,7 +212,7 @@ export default function Dashboard() {
     return {
       list,
       withoutId,
-      claimed: allCandidates.filter(candidate => candidate.claim).length,
+      claimed: countedCandidates.filter(candidate => candidate.claim).length,
       waiting: allCandidates.filter(candidate => !candidate.claim && candidate.claimable).length,
     };
   })();
