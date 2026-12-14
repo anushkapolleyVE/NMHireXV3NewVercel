@@ -12,6 +12,15 @@ import { CLAIMED_EVENT } from '../utils/claims';
 const REFRESH_INTERVAL_MS = 30000;
 const isAdmin = () => sessionStorage.getItem('userRole') === 'ADMIN';
 
+// YYYY-MM-DD in the user's own time zone
+const localDay = (d = new Date()) => {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+// Day of an interview slot as the candidate booked it (the clock time is stored without converting)
+const interviewDay = (iso) => (iso ? iso.slice(0, 10) : '');
+const dayLabel = (day) => new Date(`${day}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const [dashboardData, setDashboardData] = useState(null);
@@ -22,6 +31,9 @@ export default function Dashboard() {
   const adminView = isAdmin();
   const [exportMode, setExportMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
+  // Export pick "Interviews on <day>": starts on today, so it moves on by itself each day
+  const [today] = useState(() => localDay());
+  const [interviewPickDay, setInterviewPickDay] = useState(today);
 
   // Opened from an interested-candidate alert (?focus=<id>&phone=<number>): show that candidate
   const [searchParams, setSearchParams] = useSearchParams();
@@ -738,6 +750,31 @@ export default function Dashboard() {
                         </button>
                       );
                     })}
+                    {(() => {
+                      const rows = candidatesList.filter(c => interviewPickDay && interviewDay(c.interview_scheduled_at) === interviewPickDay);
+                      const active = allSelected(rows);
+                      const isToday = interviewPickDay === today;
+                      return (
+                        <span className={`inline-flex items-center gap-1 rounded-full py-1 pl-1 pr-2 ring-1 ${active ? 'bg-emerald-500/20 ring-emerald-400' : 'bg-slate-800 ring-slate-700'}`}>
+                          <button
+                            type="button"
+                            onClick={() => toggleGroup(rows)}
+                            disabled={rows.length === 0}
+                            title="Candidates whose interview is on this day"
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-bold transition-all disabled:opacity-40 ${active ? 'bg-emerald-500 text-white' : 'text-slate-300 hover:text-white'}`}
+                          >
+                            {active ? '✓ ' : ''}{isToday ? `Interviews today, ${dayLabel(today)}` : `Interviews on ${dayLabel(interviewPickDay)}`} ({rows.length})
+                          </button>
+                          <input
+                            type="date"
+                            value={interviewPickDay}
+                            onChange={e => setInterviewPickDay(e.target.value || today)}
+                            aria-label="Interview day"
+                            className="w-[118px] rounded-md bg-slate-900/80 px-1.5 py-0.5 text-[11px] text-slate-200 ring-1 ring-slate-700 focus:outline-none [color-scheme:dark]"
+                          />
+                        </span>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => setSelectedIds(new Set())}
