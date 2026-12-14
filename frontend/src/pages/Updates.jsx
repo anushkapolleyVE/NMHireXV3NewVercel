@@ -4,7 +4,7 @@ import CandidateSearch from '../components/CandidateSearch';
 import RecruiterUpdateCell, { PreviousUpdates, RecruiterUpdateText } from '../components/RecruiterUpdateCell';
 import { getUserDashboard } from '../utils/api';
 import ClaimCell from '../components/ClaimCell';
-import { CLAIMED_EVENT } from '../utils/claims';
+import { CLAIMED_EVENT, claimedBySomeoneElse } from '../utils/claims';
 import { formatUpdateTime, withSavedUpdate } from '../utils/recruiterUpdates';
 
 const STATUS_LABELS = {
@@ -59,9 +59,12 @@ export default function Updates() {
     )));
   };
 
-  const updatedCount = rows.filter((row) => row.recruiter_update).length;
+  // Recruiters only see their own claimed candidates and unclaimed ones
+  const myUserId = sessionStorage.getItem('userId');
+  const myRows = isAdmin ? rows : rows.filter((row) => !claimedBySomeoneElse(row, myUserId));
+  const updatedCount = myRows.filter((row) => row.recruiter_update).length;
   const query = search.trim().toLowerCase();
-  const visibleRows = rows.filter((row) => {
+  const visibleRows = myRows.filter((row) => {
     if (filter === 'pending' && row.recruiter_update) return false;
     if (filter === 'updated' && !row.recruiter_update) return false;
     if (!query) return true;
@@ -96,7 +99,7 @@ export default function Updates() {
             </div>
             <div className="glass-dark rounded-2xl px-6 py-4 min-w-[160px]">
               <p className="text-xs font-bold uppercase tracking-wider text-amber-400">No update yet</p>
-              <p className="mt-1 font-display text-3xl font-bold text-white">{rows.length - updatedCount}</p>
+              <p className="mt-1 font-display text-3xl font-bold text-white">{myRows.length - updatedCount}</p>
             </div>
             <div className="flex gap-1.5 rounded-xl bg-slate-800/60 p-1 ring-1 ring-slate-700">
               {FILTERS.map((f) => (
@@ -139,7 +142,7 @@ export default function Updates() {
                     <tr><td colSpan={columns} className="py-12 text-center text-rose-400">{error}</td></tr>
                   ) : visibleRows.length === 0 ? (
                     <tr><td colSpan={columns} className="py-12 text-center text-slate-500">
-                      {rows.length ? 'No candidates match this search or filter.' : 'No candidates have been contacted yet.'}
+                      {myRows.length ? 'No candidates match this search or filter.' : 'No candidates have been contacted yet.'}
                     </td></tr>
                   ) : visibleRows.map((row) => (
                     <tr key={row.job_candidate_id} className="border-b border-slate-800/60 align-top">

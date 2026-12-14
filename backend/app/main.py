@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from .api import router
 from .auth import ensure_admin_user
@@ -13,34 +13,48 @@ from .models import Base
 from .scheduler import check_interview_reminders, check_schedule_reminders
 
 
+def ensure_schema_additions() -> None:
+    """Add columns and indexes introduced after a table was first created.
+
+    ALTER TABLE and CREATE INDEX lock the table even when there is nothing to add, which can
+    deadlock with requests still being served (for example by the old instance during a deploy).
+    So each one runs only if it is missing, in its own short transaction.
+    """
+    if engine.dialect.name != "postgresql":
+        return
+
+    inspector = inspect(engine)
+    columns = {
+        table: {column["name"] for column in inspector.get_columns(table)}
+        for table in ("candidates", "job_candidates")
+    }
+    indexes = {index["name"] for index in inspector.get_indexes("candidates")}
+
+    statements = []
+    for table, column, definition in (
+        ("candidates", "requisition_id", "VARCHAR(255)"),
+        ("job_candidates", "schedule_reminder_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("job_candidates", "last_schedule_reminder_at", "TIMESTAMP"),
+    ):
+        if column not in columns[table]:
+            statements.append(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}")
+    if "ix_candidates_requisition_id" not in indexes:
+        statements.append(
+            "CREATE INDEX IF NOT EXISTS ix_candidates_requisition_id ON candidates (requisition_id)"
+        )
+
+    for statement in statements:
+        with engine.begin() as conn:
+            # Give up rather than queue behind (and block) live requests
+            conn.execute(text("SET LOCAL lock_timeout = '10s'"))
+            conn.execute(text(statement))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Create missing tables for database
     Base.metadata.create_all(bind=engine)
-    if engine.dialect.name == "postgresql":
-        with engine.begin() as conn:
-            conn.execute(
-                text(
-                    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS requisition_id VARCHAR(255)"
-                )
-            )
-            conn.execute(
-                text(
-                    "CREATE INDEX IF NOT EXISTS ix_candidates_requisition_id ON candidates (requisition_id)"
-                )
-            )
-            conn.execute(
-                text(
-                    "ALTER TABLE job_candidates ADD COLUMN IF NOT EXISTS "
-                    "schedule_reminder_count INTEGER NOT NULL DEFAULT 0"
-                )
-            )
-            conn.execute(
-                text(
-                    "ALTER TABLE job_candidates ADD COLUMN IF NOT EXISTS "
-                    "last_schedule_reminder_at TIMESTAMP"
-                )
-            )
+    ensure_schema_additions()
     ensure_ist_datetime_columns()
     ensure_admin_user()
 

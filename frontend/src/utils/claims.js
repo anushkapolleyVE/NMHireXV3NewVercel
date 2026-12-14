@@ -84,6 +84,11 @@ export const claimAndAnnounce = async (jobCandidateId) => {
 };
 
 // Open the dashboard filtered to this candidate, with their row highlighted
+// A recruiter sees their own claimed candidates and unclaimed ones; a candidate claimed by
+// another recruiter leaves everyone else's lists. Admins see everyone.
+export const claimedBySomeoneElse = (candidate, myUserId) =>
+  Boolean(candidate.claim && candidate.claim.claimed_by_id !== myUserId);
+
 export const openCandidateOnDashboard = (navigate, candidate) => {
   const params = new URLSearchParams({ focus: candidate.job_candidate_id });
   if (candidate.phone) params.set('phone', candidate.phone);

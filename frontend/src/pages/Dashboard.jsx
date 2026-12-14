@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { Fragment, useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Header from '../components/Header';
 import CandidateSearch from '../components/CandidateSearch';
@@ -7,7 +7,7 @@ import { formatUpdateTime, withSavedUpdate } from '../utils/recruiterUpdates';
 import { downloadCsv } from '../utils/csv';
 import { getUserDashboard } from '../utils/api';
 import ClaimCell from '../components/ClaimCell';
-import { CLAIMED_EVENT } from '../utils/claims';
+import { CLAIMED_EVENT, claimedBySomeoneElse } from '../utils/claims';
 
 const REFRESH_INTERVAL_MS = 30000;
 const isAdmin = () => sessionStorage.getItem('userRole') === 'ADMIN';
@@ -126,15 +126,36 @@ export default function Dashboard() {
   // A search that is exactly a requisition ID shows only that requisition's candidates (1310 does not also bring 13105)
   const exactRequisition = candidateQuery
     && allCandidates.some(candidate => String(candidate.requisition_id ?? '').trim().toLowerCase() === candidateQuery);
-  const candidatesList = allCandidates.filter(candidate => exactRequisition
+  const matchingCandidates = allCandidates.filter(candidate => exactRequisition
     ? String(candidate.requisition_id ?? '').trim().toLowerCase() === candidateQuery
     : [candidate.phone, candidate.requisition_id, candidate.name, candidate.role, candidate.claim?.claimed_by, candidate.recruiter_update?.updated_by, candidate.recruiter_update?.status, candidate.recruiter_update?.note]
       .some(value => String(value ?? '').toLowerCase().includes(candidateQuery))
   );
+  // Recruiters see their own claimed candidates first, then the ones waiting to be claimed, then the
+  // other unclaimed ones. Candidates claimed by another recruiter are hidden from them.
+  const myUserId = sessionStorage.getItem('userId');
+  const claimGroup = (c) => {
+    if (adminView) return 2;
+    if (c.claim) return 0;
+    if (c.claimable) return 1;
+    return 2;
+  };
+  const candidatesList = adminView
+    ? matchingCandidates
+    : matchingCandidates
+      .filter(c => !claimedBySomeoneElse(c, myUserId))
+      .sort((a, b) => claimGroup(a) - claimGroup(b));
+  const claimGroupCounts = candidatesList.reduce((counts, c) => {
+    counts[claimGroup(c)] += 1;
+    return counts;
+  }, [0, 0, 0]);
+  const CLAIM_GROUP_TITLES = ['Claimed by you', 'Waiting to be claimed', 'Not claimed yet'];
+  const CLAIM_GROUP_TONES = ['text-emerald-300', 'text-amber-300', 'text-slate-400'];
 
   // Searching an exact requisition ID shows how many candidates were reached for it, by outcome
   const requisitionSummary = exactRequisition ? (() => {
-    const rows = candidatesList;
+    // Counts cover the whole requisition, including candidates other recruiters claimed
+    const rows = matchingCandidates;
     const count = test => rows.filter(test).length;
     const isFailed = c => ['FAILED', 'INVALID_PHONE'].includes(c.delivery_status) || ['FAILED', 'FAILED_SEND', 'SKIPPED'].includes(c.status);
     const outreached = rows.filter(c => c.delivery_status !== 'NOT_ATTEMPTED');
@@ -845,8 +866,20 @@ export default function Dashboard() {
                           </div>
                         </td>
                       </tr>
-                    ) : candidatesList.length > 0 ? candidatesList.map((cand) => (
-                      <tr key={cand.job_candidate_id || cand.id} id={`row-${cand.job_candidate_id}`} className={`table-row-hover border-b border-slate-800 group ${exportMode && selectedIds.has(rowId(cand)) ? 'bg-emerald-500/5' : ''} ${isHighlighted(cand) ? 'animate-row-flash shadow-[inset_3px_0_0_0_rgb(52,211,153)]' : ''}`}>
+                    ) : candidatesList.length > 0 ? candidatesList.map((cand, index) => (
+                      <Fragment key={cand.job_candidate_id || cand.id}>
+                      {/* Heading row where each group starts (recruiters only, and only when there is more than one group) */}
+                      {!adminView && claimGroupCounts.filter(Boolean).length > 1
+                        && (index === 0 || claimGroup(candidatesList[index - 1]) !== claimGroup(cand)) && (
+                        <tr className="border-b border-slate-800 bg-slate-900/60">
+                          <td colSpan={tableColumns} className="px-4 py-2">
+                            <span className={`text-[11px] font-bold uppercase tracking-wider ${CLAIM_GROUP_TONES[claimGroup(cand)]}`}>
+                              {CLAIM_GROUP_TITLES[claimGroup(cand)]} ({claimGroupCounts[claimGroup(cand)]})
+                            </span>
+                          </td>
+                        </tr>
+                      )}
+                      <tr id={`row-${cand.job_candidate_id}`} className={`table-row-hover border-b border-slate-800 group ${exportMode && selectedIds.has(rowId(cand)) ? 'bg-emerald-500/5' : ''} ${isHighlighted(cand) ? 'animate-row-flash shadow-[inset_3px_0_0_0_rgb(52,211,153)]' : ''}`}>
                         {exportMode && (
                           <td className="py-4 pl-3">
                             <input
@@ -958,6 +991,7 @@ export default function Dashboard() {
                           )}
                         </td>
                       </tr>
+                      </Fragment>
                     )) : candidateQuery ? (
                       <tr>
                         <td colSpan={tableColumns} className="py-12 text-center text-slate-400">
