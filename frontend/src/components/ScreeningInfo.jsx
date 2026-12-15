@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { downloadCandidateCv } from '../utils/api';
 
 // CV screening details sent in the outreach payload: status, cv_link and comments.
 
@@ -54,6 +55,41 @@ export function CvLink({ href }) {
       </svg>
       View CV
     </a>
+  );
+}
+
+// Saves the CV as a file. Goes through our backend, which fetches it from cv_link.
+export function DownloadCvButton({ jobCandidateId }) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleClick = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      await downloadCandidateCv(jobCandidateId);
+    } catch (err) {
+      setError(err.message || 'Could not download the CV.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col items-end">
+      <button
+        type="button"
+        onClick={handleClick}
+        disabled={loading}
+        className="whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg bg-brand/15 px-3 py-1.5 text-xs font-bold text-brand-soft ring-1 ring-brand/30 hover:bg-brand/25 disabled:opacity-60 transition-colors"
+      >
+        <svg className={`w-3.5 h-3.5 ${loading ? 'animate-pulse' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+        </svg>
+        {loading ? 'Downloading…' : 'Download CV'}
+      </button>
+      {error && <p className="mt-1 max-w-[180px] text-right text-[11px] leading-snug text-rose-400">{error}</p>}
+    </div>
   );
 }
 

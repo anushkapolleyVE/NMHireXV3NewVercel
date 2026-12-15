@@ -1077,4 +1077,31 @@ export const clearAllSavedContactHistory = async () => {
   return response.json();
 };
 
+// --------------------------------------------------
+// DOWNLOAD CANDIDATE CV (backend fetches it from cv_link)
+// --------------------------------------------------
+
+export const downloadCandidateCv = async (jobCandidateId) => {
+  const response = await fetch(`${API_BASE_URL}/user/job-candidates/${jobCandidateId}/cv`, {
+    headers: getHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, "Could not download the CV."));
+  }
+
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] || "CV.pdf";
+  const fileUrl = URL.createObjectURL(await response.blob());
+
+  // Save the file through a temporary link, then free the memory
+  const link = document.createElement("a");
+  link.href = fileUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
+};
+
 

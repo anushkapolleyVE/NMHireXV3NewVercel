@@ -809,6 +809,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
             "outreach_attempts": attempts,
             "interview_scheduled_at": scheduled_str,
             "interview_link": jc.interview_link,
+            "cv_link": jc.cv_link,
             # Latest update kept separately so filters/exports keep working; history is newest first
             "recruiter_update": (recruiter_update_histories.get(jc.id) or [None])[0],
             "recruiter_update_history": recruiter_update_histories.get(jc.id, []),
@@ -2546,6 +2547,42 @@ def _is_automate_yes(val) -> bool:
         return val
     s = str(val).strip().lower()
     return s in ("yes", "y", "true", "1", "auto")
+
+
+CV_MAX_BYTES = 20 * 1024 * 1024  # 20 MB
+
+
+def fetch_candidate_cv(db: Session, job_candidate_id: UUID) -> tuple[bytes, str, str]:
+    """Fetch a candidate's CV from its stored `cv_link` so the dashboard can offer it as a download.
+
+    Returns (file bytes, content type, download filename such as 'Aman_Jain_CV.pdf').
+    Raises LookupError when there is no CV link, ValueError when the file can't be fetched.
+    """
+    job_candidate = db.get(JobCandidate, job_candidate_id)
+    cv_link = (job_candidate.cv_link or "").strip() if job_candidate else ""
+    if not cv_link:
+        raise LookupError("No CV link for this candidate")
+    if urllib.parse.urlparse(cv_link).scheme not in {"http", "https"}:
+        raise ValueError("The CV link is not a web address")
+
+    request = urllib.request.Request(
+        cv_link,
+        # Free ngrok links otherwise answer with their 'browser warning' page instead of the file
+        headers={"ngrok-skip-browser-warning": "true", "User-Agent": "NM-HireX"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            data = response.read(CV_MAX_BYTES + 1)
+            content_type = response.headers.get_content_type()
+    except Exception as exc:
+        raise ValueError(f"Could not fetch the CV: {exc}") from exc
+    if len(data) > CV_MAX_BYTES:
+        raise ValueError("The CV file is larger than 20 MB")
+
+    candidate = db.get(Candidate, job_candidate.candidate_id)
+    name = re.sub(r"[^A-Za-z0-9]+", "_", candidate.name if candidate else "").strip("_") or "candidate"
+    extension = re.sub(r"[^a-z0-9.]", "", os.path.splitext(urllib.parse.urlparse(cv_link).path)[1].lower())[:6]
+    return data, content_type, f"{name}_CV{extension or '.pdf'}"
 
 
 def _apply_screening_fields(job_candidate: JobCandidate, item: dict) -> None:

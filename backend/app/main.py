@@ -120,6 +120,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Lets the frontend read the file name of a downloaded CV
+    expose_headers=["Content-Disposition"],
 )
 
 app.include_router(router)

@@ -1741,6 +1741,7 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    Response,
     UploadFile,
 )
 from fastapi.security import OAuth2PasswordRequestForm
@@ -1786,6 +1787,7 @@ from .tools_function import (
     get_all_candidates,
     get_outreach_queue,
     send_queued_outreach,
+    fetch_candidate_cv,
 )
 
 # Main router for all application API endpoints with common prefix
@@ -2370,6 +2372,29 @@ def api_add_recruiter_update(
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/user/job-candidates/{job_candidate_id}/cv")
+def api_download_candidate_cv(
+    job_candidate_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Download a candidate's CV as a file. The backend fetches it from the stored `cv_link`."""
+    # Same rule as the dashboard: a recruiter can't open candidates another recruiter has claimed
+    if str(job_candidate_id) in hidden_from_recruiter(db, user):
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    try:
+        data, content_type, filename = fetch_candidate_cv(db, job_candidate_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/user/claims/unclaimed")
