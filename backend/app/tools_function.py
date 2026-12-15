@@ -2138,6 +2138,9 @@ def get_outreach_candidates(
                 else None
             ),
             "rank": jc.ranking_position,
+            "screening_status": jc.screening_status,
+            "cv_link": jc.cv_link,
+            "comments": jc.screening_comments,
             "response_text": response_text,
             "response_intent": response_intent,
             "responded_at": (
@@ -2545,6 +2548,36 @@ def _is_automate_yes(val) -> bool:
     return s in ("yes", "y", "true", "1", "auto")
 
 
+def _apply_screening_fields(job_candidate: JobCandidate, item: dict) -> None:
+    """Copy the CV screening fields of one outreach payload item onto its JobCandidate.
+
+    Payload keys: `status` ('OK' / 'Needs Review'), `cv_link`, `comments` (text or HTML), `score`.
+    Only non-empty values are written, so a later payload without them keeps what is stored.
+    """
+    status = str(item.get("status") or "").strip()
+    if status:
+        # 'Needs Review', 'needs-review' and 'NEEDS_REVIEW' are all stored as 'NEEDS_REVIEW'
+        job_candidate.screening_status = re.sub(r"[\s-]+", "_", status.upper())[:50]
+
+    cv_link = str(item.get("cv_link") or "").strip()
+    if cv_link:
+        job_candidate.cv_link = cv_link
+
+    comments = str(item.get("comments") or "").strip()
+    if comments:
+        job_candidate.screening_comments = comments
+
+    score = item.get("score")
+    if score is not None and str(score).strip() != "":
+        try:
+            parsed_score = Decimal(str(score).strip())
+        except Exception:
+            parsed_score = None
+        # overall_score is NUMERIC(5,2): keep only real percentages so a bad value can't fail the save
+        if parsed_score is not None and 0 <= parsed_score <= 100:
+            job_candidate.overall_score = parsed_score
+
+
 def send_naukri_outreach_array( 
     db: Session,
     job_id: UUID | None = None,
@@ -2761,6 +2794,7 @@ def send_naukri_outreach_array(
                 db.flush()
             elif requisition_id and not jc_skipped.requisition_id:
                 jc_skipped.requisition_id = requisition_id
+            _apply_screening_fields(jc_skipped, item)
 
             _record_invalid_phone_contact(db, jc_skipped)
 
@@ -2812,6 +2846,8 @@ def send_naukri_outreach_array(
             db.flush()
         elif requisition_id:
             job_candidate.requisition_id = requisition_id
+
+        _apply_screening_fields(job_candidate, item)
 
         # ----------------------------------------------------------------
         # Check automation setting ('automate': 'yes' | 'no')
@@ -2942,6 +2978,9 @@ def get_outreach_queue(db: Session, queue_status: str) -> list[dict]:
             "experience": float(candidate.total_experience_years) if candidate.total_experience_years is not None else None,
             "requisition_id": _row_requisition_id(jc, job, candidate),
             "status": jc.recruitment_status,
+            "screening_status": jc.screening_status,
+            "cv_link": jc.cv_link,
+            "comments": jc.screening_comments,
             "attempt_count": len(attempts_by_candidate.get(jc.id, [])) or int(queue_status == "FAILED"),
             "created_at": jc.created_at.isoformat() if jc.created_at else None,
         })

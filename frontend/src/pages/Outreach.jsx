@@ -3,6 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom';
 import { getOutreachData, updateCandidateStatus } from '../utils/api';
 import Header from '../components/Header';
 import CandidateSearch from '../components/CandidateSearch';
+import { ScreeningBadge, CvLink, CommentsExpander } from '../components/ScreeningInfo';
 
 export default function Outreach() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -287,8 +288,11 @@ export default function Outreach() {
 
                 <div
                   key={`${candidate.job_id}-${candidate.id}`}
-                  className="glass-dark glass-dark-card rounded-2xl p-6 flex flex-col gap-5 ring-1 ring-slate-800 hover:ring-brand/30 transition-all"
+                  className={`relative glass-dark glass-dark-card rounded-2xl p-6 flex flex-col gap-5 ring-1 ring-slate-800 hover:ring-brand/30 transition-all ${candidate.screening_status ? 'pt-10' : ''}`}
                 >
+
+                  {/* CV screening status mark (OK / Needs review), top-left corner */}
+                  <ScreeningBadge status={candidate.screening_status} corner />
 
                   {/* Candidate Information */}
                   <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
@@ -325,6 +329,19 @@ export default function Outreach() {
                     </div>
 
                   </div>
+
+                  {/* CV Screening: CV link + comments */}
+                  {(candidate.cv_link || candidate.comments) && (
+                    <div className="rounded-xl bg-slate-900/50 border border-slate-800 p-4 flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-xs uppercase tracking-wider font-bold text-slate-500">
+                          CV Screening
+                        </p>
+                        <CvLink href={candidate.cv_link} />
+                      </div>
+                      <CommentsExpander comments={candidate.comments} />
+                    </div>
+                  )}
 
                   {/* WhatsApp Response */}
                   {candidate.delivery_status === 'FAILED' ? (

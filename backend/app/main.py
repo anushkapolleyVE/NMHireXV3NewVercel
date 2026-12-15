@@ -35,6 +35,9 @@ def ensure_schema_additions() -> None:
         ("candidates", "requisition_id", "VARCHAR(255)"),
         ("job_candidates", "schedule_reminder_count", "INTEGER NOT NULL DEFAULT 0"),
         ("job_candidates", "last_schedule_reminder_at", "TIMESTAMP"),
+        ("job_candidates", "screening_status", "VARCHAR(50)"),
+        ("job_candidates", "cv_link", "TEXT"),
+        ("job_candidates", "screening_comments", "TEXT"),
     ):
         if column not in columns[table]:
             statements.append(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}")

@@ -265,6 +265,18 @@ class JobCandidate(Base):
         String(50),
         doc="Fit tier ('STRONG', 'MODERATE', 'LOW')."
     )
+    screening_status: Mapped[str | None] = mapped_column(
+        String(50), nullable=True,
+        doc="CV screening verdict from the outreach payload, normalised ('OK', 'NEEDS_REVIEW')."
+    )
+    cv_link: Mapped[str | None] = mapped_column(
+        Text, nullable=True,
+        doc="Link to the candidate's CV file, from the outreach payload."
+    )
+    screening_comments: Mapped[str | None] = mapped_column(
+        Text, nullable=True,
+        doc="Screening comments from the outreach payload (plain text or HTML)."
+    )
     is_shortlisted: Mapped[bool] = mapped_column(
         Boolean, default=False,
         doc="Whether the candidate is shortlisted for outreach."
