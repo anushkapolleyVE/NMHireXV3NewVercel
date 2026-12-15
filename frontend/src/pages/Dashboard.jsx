@@ -1077,7 +1077,7 @@ export default function Dashboard() {
                         </td>
                       )}
                       <td className="py-4 pl-5 pr-3 text-sm font-medium text-slate-200 whitespace-nowrap">
-                        {cand.requisition_id ? `#${cand.requisition_id}` : '—'}
+                        {cand.requisition_id ? cand.requisition_id : '—'}
                       </td>
                       <td className="py-4 pr-4 max-w-[200px]">
                         <p className="font-semibold text-white break-words group-hover:text-brand transition-colors">{cand.name}</p>
