@@ -265,6 +265,18 @@ class JobCandidate(Base):
         String(50),
         doc="Fit tier ('STRONG', 'MODERATE', 'LOW')."
     )
+    screening_status: Mapped[str | None] = mapped_column(
+        String(50), nullable=True,
+        doc="CV screening verdict from the outreach payload, normalised ('OK', 'NEEDS_REVIEW')."
+    )
+    cv_link: Mapped[str | None] = mapped_column(
+        Text, nullable=True,
+        doc="Link to the candidate's CV file, from the outreach payload."
+    )
+    screening_comments: Mapped[str | None] = mapped_column(
+        Text, nullable=True,
+        doc="Screening comments from the outreach payload (plain text or HTML)."
+    )
     is_shortlisted: Mapped[bool] = mapped_column(
         Boolean, default=False,
         doc="Whether the candidate is shortlisted for outreach."
@@ -475,6 +487,78 @@ class CandidateClaim(Base):
     claimed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), default=ist_now, index=True,
         doc="Timestamp when the candidate was claimed (IST)."
+    )
+
+
+# ============================================================
+# 5d. CLAIM_TRANSFERS (Admin moving claims between recruiters: audit log + notification)
+# ============================================================
+class ClaimTransfer(Base):
+    """One admin transfer of claimed candidates from one recruiter to another.
+
+    Kept for the audit trail. It also carries the notification for the receiving recruiter,
+    who sees it until `seen_at` is set. The recruiter who lost the claims is not notified,
+    and the receiving recruiter is not shown who held the claims before.
+    """
+    __tablename__ = "claim_transfers"
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4,
+        doc="Primary key UUID for this transfer."
+    )
+    admin_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True,
+        doc="Admin who made the transfer."
+    )
+    from_user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True,
+        doc="Recruiter who held the claims before."
+    )
+    to_user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True,
+        doc="Recruiter who received the claims."
+    )
+    candidate_count: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False,
+        doc="How many claimed candidates moved."
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False), default=ist_now, index=True,
+        doc="Timestamp of the transfer (IST)."
+    )
+    seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False), nullable=True,
+        doc="When the receiving recruiter dismissed the notification (IST); empty means unread."
+    )
+
+
+class ClaimTransferItem(Base):
+    """One candidate-job record moved in a claim transfer."""
+    __tablename__ = "claim_transfer_items"
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4,
+        doc="Primary key UUID for this item."
+    )
+    transfer_id: Mapped[UUID] = mapped_column(
+        ForeignKey("claim_transfers.id", ondelete="CASCADE"), nullable=False, index=True,
+        doc="Transfer this candidate was moved in."
+    )
+    job_candidate_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("job_candidates.id", ondelete="SET NULL"), nullable=True, index=True,
+        doc="Candidate-job record whose claim moved."
+    )
+    requisition_id: Mapped[str | None] = mapped_column(
+        String(100), nullable=True,
+        doc="Requisition ID at the time of the transfer."
+    )
+    candidate_name: Mapped[str | None] = mapped_column(
+        String(255), nullable=True,
+        doc="Candidate name at the time of the transfer."
+    )
+    previous_claimed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False), nullable=True,
+        doc="When the original claim was made (IST)."
     )
 
 

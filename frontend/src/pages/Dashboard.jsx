@@ -7,6 +7,7 @@ import { formatUpdateTime, withSavedUpdate } from '../utils/recruiterUpdates';
 import { downloadCsv } from '../utils/csv';
 import { getUserDashboard } from '../utils/api';
 import ClaimCell from '../components/ClaimCell';
+import { DownloadCvButton } from '../components/ScreeningInfo';
 import ClaimTransferModal from '../components/ClaimTransferModal';
 import { CLAIMED_EVENT, CLAIMS_TRANSFERRED_EVENT, claimedBySomeoneElse } from '../utils/claims';
 
@@ -1155,6 +1156,7 @@ export default function Dashboard() {
                         )}
                       </td>
                       <td className="py-4 pr-5 text-right">
+                        <div className="flex flex-col items-end gap-1.5">
                         {cand.status === 'INTERVIEW_SCHEDULED' ? (
                           <button
                             type="button"
@@ -1172,6 +1174,8 @@ export default function Dashboard() {
                             View Response
                           </button>
                         )}
+                        {cand.cv_link && <DownloadCvButton jobCandidateId={cand.job_candidate_id} />}
+                        </div>
                       </td>
                     </tr>
                     </Fragment>

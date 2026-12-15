@@ -12,7 +12,7 @@ def _compile_jsonb_sqlite(type_, compiler, **kw):
     return "JSON"
 
 from .config import settings
-
+   
 
 # ------------------------------------------------------------
 # DATABASE ENGINE

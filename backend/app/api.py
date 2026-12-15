@@ -1741,6 +1741,7 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    Response,
     UploadFile,
 )
 from fastapi.security import OAuth2PasswordRequestForm
@@ -1764,9 +1765,14 @@ from .tools_function import (
     claim_candidate,
     ClaimConflict,
     get_unclaimed_candidates,
-    hidden_from_recruiter,
-    get_claim_transfer_options,
+    get_recent_transfers,
+    get_recruiter_claims,
+    get_unseen_transfers,
+    list_claim_recruiters,
+    mark_transfer_seen,
     transfer_claims,
+    TransferConflict,
+    hidden_from_recruiter,
     get_job_candidates,
     get_outreach_candidates,
     get_user_dashboard,
@@ -1781,6 +1787,7 @@ from .tools_function import (
     get_all_candidates,
     get_outreach_queue,
     send_queued_outreach,
+    fetch_candidate_cv,
 )
 
 # Main router for all application API endpoints with common prefix
@@ -2367,6 +2374,29 @@ def api_add_recruiter_update(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.get("/user/job-candidates/{job_candidate_id}/cv")
+def api_download_candidate_cv(
+    job_candidate_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Download a candidate's CV as a file. The backend fetches it from the stored `cv_link`."""
+    # Same rule as the dashboard: a recruiter can't open candidates another recruiter has claimed
+    if str(job_candidate_id) in hidden_from_recruiter(db, user):
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    try:
+        data, content_type, filename = fetch_candidate_cv(db, job_candidate_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.get("/user/claims/unclaimed")
 def api_unclaimed_candidates(
     user: User = Depends(get_current_user),
@@ -2396,25 +2426,73 @@ def api_claim_candidate(
 
 
 class ClaimTransferRequest(BaseModel):
-    from_user_id: UUID
-    to_user_id: UUID
-    # Empty means all of the first recruiter's claims
-    job_candidate_ids: list[UUID] = Field(default_factory=list)
+    """Payload for an admin moving claimed candidates from one recruiter to another."""
+    from_user_id: UUID = Field(description="Recruiter who holds the claims now.")
+    to_user_id: UUID = Field(description="Recruiter who receives the claims.")
+    job_candidate_ids: list[UUID] = Field(description="Candidate-job records whose claims move.")
 
 
-@router.get("/admin/claims/transfer", dependencies=[Depends(require_admin)])
-def api_claim_transfer_options(db: Session = Depends(get_db)):
-    """Recruiters and current claims, for the admin's Claim Transfer window."""
-    return get_claim_transfer_options(db)
+@router.get("/admin/claims/recruiters", dependencies=[Depends(require_admin)])
+def api_claim_recruiters(db: Session = Depends(get_db)):
+    """Active recruiters to pick from in the Claim Transfer modal."""
+    return list_claim_recruiters(db)
 
 
-@router.post("/admin/claims/transfer", dependencies=[Depends(require_admin)])
-def api_transfer_claims(payload: ClaimTransferRequest, db: Session = Depends(get_db)):
-    """Move claimed candidates from one recruiter to another (admin only)."""
+@router.get("/admin/claims/recruiters/{user_id}/claims", dependencies=[Depends(require_admin)])
+def api_recruiter_claims(user_id: UUID, db: Session = Depends(get_db)):
+    """A recruiter's current claims grouped by requisition ID."""
     try:
-        return transfer_claims(db, payload.from_user_id, payload.to_user_id, payload.job_candidate_ids or None)
+        return get_recruiter_claims(db, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/admin/claims/transfer")
+def api_transfer_claims(
+    req: ClaimTransferRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Move the selected claimed candidates to another recruiter; all of them or none."""
+    try:
+        return transfer_claims(db, admin, req.from_user_id, req.to_user_id, req.job_candidate_ids)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    except TransferConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.get("/admin/claims/transfers", dependencies=[Depends(require_admin)])
+def api_recent_transfers(db: Session = Depends(get_db)):
+    """Audit log of recent claim transfers."""
+    return get_recent_transfers(db)
+
+
+@router.get("/user/claims/transfers/unseen")
+def api_unseen_transfers(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Claim transfers made to this recruiter that they haven't dismissed yet."""
+    if (user.role or "").upper() == "ADMIN":
+        return []
+    return get_unseen_transfers(db, user)
+
+
+@router.post("/user/claims/transfers/{transfer_id}/seen")
+def api_mark_transfer_seen(
+    transfer_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Dismiss a claim transfer notification."""
+    try:
+        return mark_transfer_seen(db, user, transfer_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
 
 @router.get("/user/outreach")
 def api_user_outreach(
@@ -3234,12 +3312,17 @@ def api_user_interview_results(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Interview and test results for candidates who took them between two dates."""
+    """Interview and test results for candidates who took them between two dates.
+
+    Recruiters see every result, the same as admins. A candidate another recruiter has claimed
+    is not on this recruiter's dashboard, so the row is marked and the page drops its dashboard link.
+    """
     try:
         data = get_interview_results(db, start_date, end_date)
         hidden = hidden_from_recruiter(db, user)
-        data["results"] = [row for row in data["results"] if row["hirex"]["job_candidate_id"] not in hidden]
-        data["total"] = len(data["results"])
+        for row in data["results"]:
+            if row.get("hirex"):
+                row["hirex"]["on_my_dashboard"] = row["hirex"]["job_candidate_id"] not in hidden
         return data
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

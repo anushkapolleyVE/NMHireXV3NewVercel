@@ -15,6 +15,7 @@ import ContactHistoryManager from './pages/ContactHistoryManager';
 import Updates from './pages/Updates';
 import InterviewResults from './pages/InterviewResults';
 import ClaimAlerts from './components/ClaimAlerts';
+import ClaimTransferAlerts from './components/ClaimTransferAlerts';
 
 // Only admins may open these pages; everyone else goes back to the dashboard.
 // The backend also refuses these pages' data to non-admins.
@@ -51,6 +52,7 @@ function App() {
     </Routes>
     {/* Interested-candidate alerts with sound, shown on every recruiter page */}
     <ClaimAlerts />
+    <ClaimTransferAlerts />
     </>
   );
 }
