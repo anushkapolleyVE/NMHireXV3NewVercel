@@ -15,7 +15,7 @@ const MAX_TOASTS = 3;
 const MAX_REMEMBERED = 1000;
 
 // Pages without the recruiter app around them (sign-in, and the candidates' own scheduling links)
-const PUBLIC_PATHS = [/^\/$/, /^\/login/, /^\/register/, /^\/schedule\//, /^\/reschedule\//];
+export const PUBLIC_PATHS = [/^\/$/, /^\/login/, /^\/register/, /^\/schedule\//, /^\/reschedule\//];
 
 const notificationsSupported = () => typeof Notification !== 'undefined';
 const MAX_DESKTOP_NOTIFICATIONS = 3;

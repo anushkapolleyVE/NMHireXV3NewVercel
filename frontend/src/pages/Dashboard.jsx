@@ -7,7 +7,8 @@ import { formatUpdateTime, withSavedUpdate } from '../utils/recruiterUpdates';
 import { downloadCsv } from '../utils/csv';
 import { getUserDashboard } from '../utils/api';
 import ClaimCell from '../components/ClaimCell';
-import { CLAIMED_EVENT, claimedBySomeoneElse } from '../utils/claims';
+import ClaimTransferModal from '../components/ClaimTransferModal';
+import { CLAIMED_EVENT, CLAIMS_TRANSFERRED_EVENT, claimedBySomeoneElse } from '../utils/claims';
 
 const REFRESH_INTERVAL_MS = 30000;
 const isAdmin = () => sessionStorage.getItem('userRole') === 'ADMIN';
@@ -27,6 +28,7 @@ export default function Dashboard() {
   const [candidateSearch, setCandidateSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [showApiModal, setShowApiModal] = useState(false);
+  const [showTransferModal, setShowTransferModal] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
   const adminView = isAdmin();
   const [exportMode, setExportMode] = useState(false);
@@ -103,11 +105,14 @@ export default function Dashboard() {
     fetchDashboard();
     const timer = setInterval(refreshIfVisible, REFRESH_INTERVAL_MS);
     document.addEventListener('visibilitychange', refreshIfVisible);
+    // Claims were moved (by the admin here, or to this recruiter): reload who holds what
+    window.addEventListener(CLAIMS_TRANSFERRED_EVENT, fetchDashboard);
 
     return () => {
       active = false;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refreshIfVisible);
+      window.removeEventListener(CLAIMS_TRANSFERRED_EVENT, fetchDashboard);
     };
   }, []);
 
@@ -510,6 +515,18 @@ export default function Dashboard() {
                 </svg>
                 Interview Results
               </Link>
+              {adminView && (
+                <button
+                  type="button"
+                  onClick={() => setShowTransferModal(true)}
+                  className="flex items-center gap-2 rounded-xl bg-amber-500/10 px-4 py-2.5 text-xs font-bold text-amber-300 ring-1 ring-amber-500/60 hover:bg-amber-500/20 hover:text-amber-200 transition-all shadow-sm"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                  </svg>
+                  Claim Transfer
+                </button>
+              )}
               <Link
                 to="/outreach/send"
                 className="flex items-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(59,130,246,0.4)] hover:bg-brand/90 hover:scale-[1.02] transition-all"
@@ -1025,6 +1042,15 @@ export default function Dashboard() {
           </div>
         </div>
       </main>
+
+      {showTransferModal && (
+        <ClaimTransferModal
+          onClose={() => {
+            setShowTransferModal(false);
+            window.dispatchEvent(new CustomEvent(CLAIMS_TRANSFERRED_EVENT));
+          }}
+        />
+      )}
 
       {/* External API Integration Modal */}
       {showApiModal && (

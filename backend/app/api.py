@@ -1764,6 +1764,13 @@ from .tools_function import (
     claim_candidate,
     ClaimConflict,
     get_unclaimed_candidates,
+    get_recent_transfers,
+    get_recruiter_claims,
+    get_unseen_transfers,
+    list_claim_recruiters,
+    mark_transfer_seen,
+    transfer_claims,
+    TransferConflict,
     hidden_from_recruiter,
     get_job_candidates,
     get_outreach_candidates,
@@ -2391,6 +2398,75 @@ def api_claim_candidate(
         raise HTTPException(status_code=400, detail=str(exc))
     except ClaimConflict as exc:
         raise HTTPException(status_code=409, detail={"message": str(exc), **exc.claim})
+
+
+class ClaimTransferRequest(BaseModel):
+    """Payload for an admin moving claimed candidates from one recruiter to another."""
+    from_user_id: UUID = Field(description="Recruiter who holds the claims now.")
+    to_user_id: UUID = Field(description="Recruiter who receives the claims.")
+    job_candidate_ids: list[UUID] = Field(description="Candidate-job records whose claims move.")
+
+
+@router.get("/admin/claims/recruiters", dependencies=[Depends(require_admin)])
+def api_claim_recruiters(db: Session = Depends(get_db)):
+    """Active recruiters to pick from in the Claim Transfer modal."""
+    return list_claim_recruiters(db)
+
+
+@router.get("/admin/claims/recruiters/{user_id}/claims", dependencies=[Depends(require_admin)])
+def api_recruiter_claims(user_id: UUID, db: Session = Depends(get_db)):
+    """A recruiter's current claims grouped by requisition ID."""
+    try:
+        return get_recruiter_claims(db, user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/admin/claims/transfer")
+def api_transfer_claims(
+    req: ClaimTransferRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Move the selected claimed candidates to another recruiter; all of them or none."""
+    try:
+        return transfer_claims(db, admin, req.from_user_id, req.to_user_id, req.job_candidate_ids)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except TransferConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.get("/admin/claims/transfers", dependencies=[Depends(require_admin)])
+def api_recent_transfers(db: Session = Depends(get_db)):
+    """Audit log of recent claim transfers."""
+    return get_recent_transfers(db)
+
+
+@router.get("/user/claims/transfers/unseen")
+def api_unseen_transfers(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Claim transfers made to this recruiter that they haven't dismissed yet."""
+    if (user.role or "").upper() == "ADMIN":
+        return []
+    return get_unseen_transfers(db, user)
+
+
+@router.post("/user/claims/transfers/{transfer_id}/seen")
+def api_mark_transfer_seen(
+    transfer_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Dismiss a claim transfer notification."""
+    try:
+        return mark_transfer_seen(db, user, transfer_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
 
 @router.get("/user/outreach")
@@ -3211,12 +3287,17 @@ def api_user_interview_results(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Interview and test results for candidates who took them between two dates."""
+    """Interview and test results for candidates who took them between two dates.
+
+    Recruiters see every result, the same as admins. A candidate another recruiter has claimed
+    is not on this recruiter's dashboard, so the row is marked and the page drops its dashboard link.
+    """
     try:
         data = get_interview_results(db, start_date, end_date)
         hidden = hidden_from_recruiter(db, user)
-        data["results"] = [row for row in data["results"] if row["hirex"]["job_candidate_id"] not in hidden]
-        data["total"] = len(data["results"])
+        for row in data["results"]:
+            if row.get("hirex"):
+                row["hirex"]["on_my_dashboard"] = row["hirex"]["job_candidate_id"] not in hidden
         return data
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

@@ -672,6 +672,52 @@ export const claimCandidate = async (jobCandidateId) => {
   return data;
 };
 
+// --------------------------------------------------
+// CLAIM TRANSFER (admin moves claimed candidates between recruiters)
+// --------------------------------------------------
+
+const getJson = async (path, fallback) => {
+  const response = await fetch(`${API_BASE_URL}${path}`, { headers: getHeaders() });
+  if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
+  return response.json();
+};
+
+const postJson = async (path, body, fallback) => {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'POST',
+    headers: { ...getHeaders(), 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
+  return response.json();
+};
+
+// Active recruiters for the "from" and "to" pickers
+export const getClaimRecruiters = () => getJson('/admin/claims/recruiters', 'Failed to load recruiters.');
+
+// A recruiter's current claims, grouped by requisition ID
+export const getRecruiterClaims = (userId) =>
+  getJson(`/admin/claims/recruiters/${encodeURIComponent(userId)}/claims`, 'Failed to load claimed candidates.');
+
+// Move the chosen claimed candidates to another recruiter
+export const transferClaims = ({ fromUserId, toUserId, jobCandidateIds }) => postJson(
+  '/admin/claims/transfer',
+  { from_user_id: fromUserId, to_user_id: toUserId, job_candidate_ids: jobCandidateIds },
+  'Failed to transfer claims.',
+);
+
+// Audit log of recent transfers
+export const getRecentClaimTransfers = () => getJson('/admin/claims/transfers', 'Failed to load transfer history.');
+
+// Transfers made to the signed-in recruiter that they haven't dismissed yet
+export const getUnseenClaimTransfers = () => getJson('/user/claims/transfers/unseen', 'Failed to load transferred claims.');
+
+export const markClaimTransferSeen = (transferId) => postJson(
+  `/user/claims/transfers/${encodeURIComponent(transferId)}/seen`,
+  undefined,
+  'Failed to dismiss notification.',
+);
+
 export const getAllCandidates = async () => {
   const res = await fetch(`${API_BASE_URL}/user/candidates`, {
     headers: getHeaders()

@@ -26,6 +26,8 @@ from .models import (
     CandidateContact,
     RecruiterUpdate,
     CandidateClaim,
+    ClaimTransfer,
+    ClaimTransferItem,
     ist_now,
 )
 
@@ -479,6 +481,224 @@ def get_unclaimed_candidates(db: Session) -> dict:
         }))
     waiting.sort(key=lambda item: item[0], reverse=True)
     return {"total": len(waiting), "candidates": [row for _, row in waiting[:CLAIMABLE_LIST_LIMIT]]}
+
+
+# ============================================================
+# CLAIM TRANSFER (admin moves claimed candidates to another recruiter)
+# ============================================================
+NO_REQUISITION = "No requisition ID"
+RECENT_TRANSFERS_LIMIT = 50
+
+
+def _fmt_time(value: datetime | None) -> str | None:
+    return _to_naive_ist(value).strftime("%Y-%m-%dT%H:%M:%S") if value else None
+
+
+def _is_recruiter(user: User | None) -> bool:
+    return bool(user) and (user.role or "").upper() == "RECRUITER"
+
+
+def list_claim_recruiters(db: Session) -> list[dict]:
+    """Active recruiter accounts, for the admin's "from" and "to" pickers."""
+    users = db.scalars(
+        select(User)
+        .where(func.upper(User.role) == "RECRUITER", User.is_active.is_(True), User.status != "SUSPENDED")
+        .order_by(func.lower(User.name))
+    ).all()
+    return [{"id": str(u.id), "name": u.name, "email": u.email} for u in users]
+
+
+def _held_claims(db: Session, user_id: UUID) -> list[tuple[CandidateClaim, JobCandidate, Candidate, Job]]:
+    """Claims this recruiter currently holds, the same ones that hide the candidates from others."""
+    rows = db.execute(
+        select(CandidateClaim, JobCandidate, Candidate, Job)
+        .join(JobCandidate, JobCandidate.id == CandidateClaim.job_candidate_id)
+        .join(Candidate, Candidate.id == JobCandidate.candidate_id)
+        .join(Job, Job.id == JobCandidate.job_id)
+        .where(CandidateClaim.user_id == user_id)
+    ).all()
+    rows = [row for row in rows if row[1].recruitment_status not in UNCLAIMED_STAGE_STATUSES]
+    current = _claims_for(db, [claim.job_candidate_id for claim, _, _, _ in rows])
+    return [row for row in rows if row[0].job_candidate_id in current]
+
+
+def get_recruiter_claims(db: Session, user_id: UUID) -> dict:
+    """A recruiter's current claims, grouped by requisition ID, for the admin's transfer modal."""
+    if not _is_recruiter(db.get(User, user_id)):
+        raise LookupError("Recruiter not found")
+    groups: dict[str, list[dict]] = {}
+    for claim, jc, cand, job in _held_claims(db, user_id):
+        req = _row_requisition_id(jc, job, cand) or NO_REQUISITION
+        groups.setdefault(req, []).append({
+            "job_candidate_id": str(jc.id),
+            "name": cand.name or "Unnamed",
+            "phone": cand.phone or "",
+            "role": cand.current_role or job.title or "Position",
+            "status": jc.recruitment_status,
+            "claimed_at": _fmt_time(claim.claimed_at),
+        })
+    requisitions = [
+        {
+            "requisition_id": req,
+            "claimed": len(items),
+            "candidates": sorted(items, key=lambda item: (item["name"] or "").lower()),
+        }
+        for req, items in groups.items()
+    ]
+    # Requisitions without an ID go last; the rest in natural order (1168 before 1307)
+    requisitions.sort(key=lambda r: (r["requisition_id"] == NO_REQUISITION, len(r["requisition_id"]), r["requisition_id"]))
+    return {"total": sum(r["claimed"] for r in requisitions), "requisitions": requisitions}
+
+
+class TransferConflict(Exception):
+    """Some claims changed hands while the admin was transferring them."""
+
+
+def transfer_claims(
+    db: Session, admin: User, from_user_id: UUID, to_user_id: UUID, job_candidate_ids: list[UUID],
+) -> dict:
+    """Move the chosen claims of one recruiter to another, all or nothing, and log the transfer.
+
+    Only claims the "from" recruiter currently holds move. `claimed_at` is kept, so the claim
+    still covers the reply it was made for and the candidate does not show up as unclaimed again.
+    """
+    if from_user_id == to_user_id:
+        raise ValueError("Pick a different recruiter to transfer to")
+    ids = list(dict.fromkeys(job_candidate_ids))
+    if not ids:
+        raise ValueError("Select at least one candidate to transfer")
+    from_user = db.get(User, from_user_id)
+    to_user = db.get(User, to_user_id)
+    if not _is_recruiter(from_user):
+        raise LookupError("Recruiter to transfer from not found")
+    if not _is_recruiter(to_user) or not to_user.is_active or to_user.status == "SUSPENDED":
+        raise LookupError("Recruiter to transfer to not found or not active")
+
+    held = {claim.job_candidate_id: (claim, jc, cand, job) for claim, jc, cand, job in _held_claims(db, from_user_id)}
+    chosen = [held[jc_id] for jc_id in ids if jc_id in held]
+    skipped = [str(jc_id) for jc_id in ids if jc_id not in held]
+    if not chosen:
+        raise ValueError(f"None of the selected candidates are claimed by {from_user.name} any more")
+
+    claim_ids = [claim.id for claim, _, _, _ in chosen]
+    result = db.execute(
+        update(CandidateClaim)
+        .where(CandidateClaim.id.in_(claim_ids), CandidateClaim.user_id == from_user_id)
+        .values(user_id=to_user_id)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != len(claim_ids):
+        db.rollback()
+        raise TransferConflict("Some of these claims changed while you were transferring. Refresh and try again.")
+
+    transfer = ClaimTransfer(
+        admin_id=admin.id, from_user_id=from_user_id, to_user_id=to_user_id, candidate_count=len(chosen),
+    )
+    db.add(transfer)
+    db.flush()
+    db.add_all([
+        ClaimTransferItem(
+            transfer_id=transfer.id,
+            job_candidate_id=jc.id,
+            requisition_id=_row_requisition_id(jc, job, cand),
+            candidate_name=cand.name,
+            previous_claimed_at=claim.claimed_at,
+        )
+        for claim, jc, cand, job in chosen
+    ])
+    db.commit()
+    return {
+        "transfer_id": str(transfer.id),
+        "transferred": len(chosen),
+        "requisitions": len({_row_requisition_id(jc, job, cand) for _, jc, cand, job in chosen}),
+        "to": to_user.name,
+        "skipped": skipped,
+    }
+
+
+def _transfer_items(db: Session, transfer_ids: list[UUID]) -> dict[UUID, list[dict]]:
+    """Candidates moved in each transfer, with their current details where the record still exists."""
+    if not transfer_ids:
+        return {}
+    rows = db.execute(
+        select(ClaimTransferItem, JobCandidate, Candidate, Job)
+        .outerjoin(JobCandidate, JobCandidate.id == ClaimTransferItem.job_candidate_id)
+        .outerjoin(Candidate, Candidate.id == JobCandidate.candidate_id)
+        .outerjoin(Job, Job.id == JobCandidate.job_id)
+        .where(ClaimTransferItem.transfer_id.in_(transfer_ids))
+    ).all()
+    items: dict[UUID, list[dict]] = {}
+    for item, jc, cand, job in rows:
+        items.setdefault(item.transfer_id, []).append({
+            "job_candidate_id": str(item.job_candidate_id) if item.job_candidate_id else None,
+            "name": (cand.name if cand else None) or item.candidate_name or "Unnamed",
+            "requisition_id": item.requisition_id,
+            "role": (cand.current_role if cand else None) or (job.title if job else None) or "",
+            "phone": (cand.phone if cand else None) or "",
+            "status": jc.recruitment_status if jc else None,
+        })
+    for rows_for_transfer in items.values():
+        rows_for_transfer.sort(key=lambda row: ((row["requisition_id"] or ""), (row["name"] or "").lower()))
+    return items
+
+
+def get_unseen_transfers(db: Session, user: User) -> list[dict]:
+    """Transfers made to this recruiter that they haven't dismissed yet.
+
+    Deliberately leaves out who held the claims before (and which admin moved them).
+    """
+    transfers = db.scalars(
+        select(ClaimTransfer)
+        .where(ClaimTransfer.to_user_id == user.id, ClaimTransfer.seen_at.is_(None))
+        .order_by(ClaimTransfer.created_at.desc())
+    ).all()
+    items = _transfer_items(db, [t.id for t in transfers])
+    return [
+        {
+            "id": str(t.id),
+            "count": t.candidate_count,
+            "created_at": _fmt_time(t.created_at),
+            "candidates": items.get(t.id, []),
+        }
+        for t in transfers
+    ]
+
+
+def mark_transfer_seen(db: Session, user: User, transfer_id: UUID) -> dict:
+    """The receiving recruiter dismissed the transfer notification."""
+    result = db.execute(
+        update(ClaimTransfer)
+        .where(ClaimTransfer.id == transfer_id, ClaimTransfer.to_user_id == user.id)
+        .values(seen_at=func.coalesce(ClaimTransfer.seen_at, ist_now()))
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    if result.rowcount == 0:
+        raise LookupError("Transfer not found")
+    return {"id": str(transfer_id), "seen": True}
+
+
+def get_recent_transfers(db: Session, limit: int = RECENT_TRANSFERS_LIMIT) -> list[dict]:
+    """Audit log for admins: latest transfers with who moved what from whom to whom."""
+    transfers = db.scalars(
+        select(ClaimTransfer).order_by(ClaimTransfer.created_at.desc()).limit(limit)
+    ).all()
+    user_ids = {uid for t in transfers for uid in (t.admin_id, t.from_user_id, t.to_user_id) if uid}
+    names = dict(db.execute(select(User.id, User.name).where(User.id.in_(user_ids))).all()) if user_ids else {}
+    items = _transfer_items(db, [t.id for t in transfers])
+    return [
+        {
+            "id": str(t.id),
+            "admin": names.get(t.admin_id, "Unknown admin"),
+            "from": names.get(t.from_user_id, "Unknown recruiter"),
+            "to": names.get(t.to_user_id, "Unknown recruiter"),
+            "count": t.candidate_count,
+            "created_at": _fmt_time(t.created_at),
+            "seen_at": _fmt_time(t.seen_at),
+            "candidates": items.get(t.id, []),
+        }
+        for t in transfers
+    ]
 
 
 def get_user_dashboard(db: Session, user_id: UUID) -> dict:

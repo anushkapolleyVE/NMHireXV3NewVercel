@@ -380,7 +380,7 @@ export default function InterviewResults() {
                                 <p className="font-bold text-white">{row.candidate_name}</p>
                                 {row.candidate_number && <p className="mt-0.5 font-mono text-[11px] text-slate-500">{row.candidate_number}</p>}
                                 {row.candidate_email && <p className="text-[11px] text-slate-500 break-all">{row.candidate_email}</p>}
-                                {row.hirex && (
+                                {row.hirex && row.hirex.on_my_dashboard !== false && (
                                   <button
                                     type="button"
                                     onClick={(event) => { event.stopPropagation(); openCandidateOnDashboard(navigate, row.hirex); }}
