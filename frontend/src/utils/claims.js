@@ -4,6 +4,8 @@ import { claimCandidate } from './api';
 import { removeCandidate } from './claimStore';
 
 export const CLAIMED_EVENT = 'hirex:candidate-claimed';
+// Claims were moved between recruiters: pages reload who holds what
+export const CLAIMS_TRANSFERRED_EVENT = 'hirex:claims-transferred';
 
 let audioContext = null;
 

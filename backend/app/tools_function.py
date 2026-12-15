@@ -393,6 +393,68 @@ def hidden_from_recruiter(db: Session, user: User) -> set[str]:
     }
 
 
+def _recruiters(db: Session) -> list[User]:
+    """Active recruiter accounts (admins cannot hold claims)."""
+    users = db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.name)).all()
+    return [u for u in users if (u.role or "").upper() != "ADMIN"]
+
+
+def get_claim_transfer_options(db: Session) -> dict:
+    """Recruiters and every current claim, for the admin's Claim Transfer window."""
+    rows = db.execute(
+        select(CandidateClaim.job_candidate_id, JobCandidate, Candidate, Job)
+        .join(JobCandidate, JobCandidate.id == CandidateClaim.job_candidate_id)
+        .join(Candidate, Candidate.id == JobCandidate.candidate_id)
+        .join(Job, Job.id == JobCandidate.job_id)
+    ).all()
+    claims = _claims_for(db, [jc_id for jc_id, *_ in rows])
+    items = []
+    for jc_id, jc, cand, job in rows:
+        claim = claims.get(jc_id)
+        if not claim or not claim["claimed_by_id"]:
+            continue
+        items.append({
+            "job_candidate_id": str(jc_id),
+            "candidate_name": cand.name,
+            "phone": cand.phone,
+            "requisition_id": _row_requisition_id(jc, job, cand),
+            "role": job.title,
+            "status": jc.recruitment_status,
+            **claim,
+        })
+    items.sort(key=lambda item: item["claimed_at"] or "", reverse=True)
+    counts: dict[str, int] = {}
+    for item in items:
+        counts[item["claimed_by_id"]] = counts.get(item["claimed_by_id"], 0) + 1
+    return {
+        "recruiters": [
+            {"id": str(u.id), "name": u.name, "email": u.email, "claimed": counts.get(str(u.id), 0)}
+            for u in _recruiters(db)
+        ],
+        "claims": items,
+    }
+
+
+def transfer_claims(db: Session, from_user_id: UUID, to_user_id: UUID, job_candidate_ids: list[UUID] | None) -> dict:
+    """Move claims from one recruiter to another; no IDs means all of the first recruiter's claims."""
+    if from_user_id == to_user_id:
+        raise ValueError("Pick two different recruiters")
+    target = db.get(User, to_user_id)
+    if not target or not target.is_active or (target.role or "").upper() == "ADMIN":
+        raise ValueError("The recruiter to move claims to was not found")
+    query = select(CandidateClaim).where(CandidateClaim.user_id == from_user_id)
+    if job_candidate_ids:
+        query = query.where(CandidateClaim.job_candidate_id.in_(job_candidate_ids))
+    claims = db.scalars(query).all()
+    current = _claims_for(db, [c.job_candidate_id for c in claims])
+    moved = [c for c in claims if c.job_candidate_id in current]
+    for claim in moved:
+        # The claim time stays, so the claim still covers the reply it was made for
+        claim.user_id = to_user_id
+    db.commit()
+    return {"moved": len(moved), "to": target.name}
+
+
 class ClaimConflict(Exception):
     """The candidate was already claimed by another recruiter."""
 

@@ -672,6 +672,28 @@ export const claimCandidate = async (jobCandidateId) => {
   return data;
 };
 
+// Admin: recruiters and every current claim, for the Claim Transfer window
+export const getClaimTransferOptions = async () => {
+  const response = await fetch(`${API_BASE_URL}/admin/claims/transfer`, { headers: getHeaders() });
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, 'Failed to load claims.'));
+  }
+  return response.json();
+};
+
+// Admin: move claims from one recruiter to another; no IDs moves all of them
+export const transferClaims = async (fromUserId, toUserId, jobCandidateIds = []) => {
+  const response = await fetch(`${API_BASE_URL}/admin/claims/transfer`, {
+    method: 'POST',
+    headers: { ...getHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from_user_id: fromUserId, to_user_id: toUserId, job_candidate_ids: jobCandidateIds }),
+  });
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, 'Failed to move claims.'));
+  }
+  return response.json();
+};
+
 export const getAllCandidates = async () => {
   const res = await fetch(`${API_BASE_URL}/user/candidates`, {
     headers: getHeaders()

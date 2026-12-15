@@ -3,15 +3,30 @@ import { saveRecruiterUpdate } from '../utils/api';
 import { RECRUITER_UPDATE_OPTIONS, formatUpdateTime } from '../utils/recruiterUpdates';
 
 // Earlier updates (everything except the latest), newest first, each with who made it and when.
+// Folded away behind a toggle so table rows stay short; the count shows how many are hidden.
 export function PreviousUpdates({ history }) {
+  const [open, setOpen] = useState(false);
   const previous = (history || []).slice(1);
   if (!previous.length) return null;
+  const count = `${previous.length} earlier update${previous.length === 1 ? '' : 's'}`;
   return (
-    <div className="mt-3 min-w-[220px] max-w-[280px] whitespace-normal border-t border-slate-700/60 pt-2 text-xs leading-snug">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-        Previous updates ({previous.length})
-      </p>
-      <ul className="mt-1.5 max-h-48 space-y-2 overflow-y-auto pr-1">
+    <div className="mt-2 min-w-[220px] max-w-[280px] whitespace-normal text-xs leading-snug">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 -ml-1.5 text-[11px] font-semibold text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+      >
+        <svg
+          className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`}
+          fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" />
+        </svg>
+        {open ? `Hide ${count}` : `Show ${count}`}
+      </button>
+      {open && (
+      <ul className="mt-1.5 max-h-48 space-y-2 overflow-y-auto border-t border-slate-700/60 pt-2 pr-1">
         {previous.map((item, idx) => (
           <li
             key={`${item.updated_at}-${idx}`}
@@ -36,6 +51,7 @@ export function PreviousUpdates({ history }) {
           </li>
         ))}
       </ul>
+      )}
     </div>
   );
 }

@@ -1765,6 +1765,8 @@ from .tools_function import (
     ClaimConflict,
     get_unclaimed_candidates,
     hidden_from_recruiter,
+    get_claim_transfer_options,
+    transfer_claims,
     get_job_candidates,
     get_outreach_candidates,
     get_user_dashboard,
@@ -2392,6 +2394,27 @@ def api_claim_candidate(
     except ClaimConflict as exc:
         raise HTTPException(status_code=409, detail={"message": str(exc), **exc.claim})
 
+
+class ClaimTransferRequest(BaseModel):
+    from_user_id: UUID
+    to_user_id: UUID
+    # Empty means all of the first recruiter's claims
+    job_candidate_ids: list[UUID] = Field(default_factory=list)
+
+
+@router.get("/admin/claims/transfer", dependencies=[Depends(require_admin)])
+def api_claim_transfer_options(db: Session = Depends(get_db)):
+    """Recruiters and current claims, for the admin's Claim Transfer window."""
+    return get_claim_transfer_options(db)
+
+
+@router.post("/admin/claims/transfer", dependencies=[Depends(require_admin)])
+def api_transfer_claims(payload: ClaimTransferRequest, db: Session = Depends(get_db)):
+    """Move claimed candidates from one recruiter to another (admin only)."""
+    try:
+        return transfer_claims(db, payload.from_user_id, payload.to_user_id, payload.job_candidate_ids or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 @router.get("/user/outreach")
 def api_user_outreach(
