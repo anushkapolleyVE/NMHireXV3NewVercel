@@ -2377,10 +2377,12 @@ def api_add_recruiter_update(
 @router.get("/user/job-candidates/{job_candidate_id}/cv")
 def api_download_candidate_cv(
     job_candidate_id: UUID,
+    inline: bool = False,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Download a candidate's CV as a file. The backend fetches it from the stored `cv_link`."""
+    """Return a candidate's CV, fetched from the CV server. `inline=true` opens it in the browser
+    (View CV); otherwise it is saved as a file (Download CV)."""
     # Same rule as the dashboard: a recruiter can't open candidates another recruiter has claimed
     if str(job_candidate_id) in hidden_from_recruiter(db, user):
         raise HTTPException(status_code=404, detail="Candidate not found")
@@ -2393,7 +2395,7 @@ def api_download_candidate_cv(
     return Response(
         content=data,
         media_type=content_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{filename}"'},
     )
 
 

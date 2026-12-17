@@ -261,5 +261,14 @@ class Settings(BaseSettings):
     # Default requisition ID if not provided by candidate or job (e.g. 506)
     NMHIREX_DEFAULT_REQUISITION_ID: int = 506
 
+    # ---------------------------------------------------------
+    # CANDIDATE CV FILES
+    # ---------------------------------------------------------
+    # Endpoint returning the CV server's current ngrok address, e.g. {"base_url": "https://xxxx.ngrok-free.app"}.
+    # The outreach payload's cv_link holds only the path, which is joined to that address.
+    CV_BASE_URL_ENDPOINT: str = ""
+    # Optional key for that endpoint, sent as the X-API-Key header
+    CV_BASE_URL_ENDPOINT_KEY: str = ""
+
 
 settings = Settings()

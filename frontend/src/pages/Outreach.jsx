@@ -337,7 +337,7 @@ export default function Outreach() {
                         <p className="text-xs uppercase tracking-wider font-bold text-slate-500">
                           CV Screening
                         </p>
-                        <CvLink href={candidate.cv_link} />
+                        <CvLink jobCandidateId={candidate.job_candidate_id} cvLink={candidate.cv_link} />
                       </div>
                       <CommentsExpander comments={candidate.comments} />
                     </div>

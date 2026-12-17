@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import random
+import time
 import re
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -2550,32 +2551,88 @@ def _is_automate_yes(val) -> bool:
 
 
 CV_MAX_BYTES = 20 * 1024 * 1024  # 20 MB
+CV_BASE_URL_CACHE_SECONDS = 60
+_cv_base_url_cache = {"url": "", "fetched_at": 0.0}
+
+
+def _current_cv_base_url(refresh: bool = False) -> str:
+    """Return the CV server's current address (its ngrok URL changes whenever ngrok restarts).
+
+    Asks the endpoint in the CV_BASE_URL_ENDPOINT setting and remembers the answer for a minute.
+    The endpoint may answer with JSON such as {"base_url": "https://xxxx.ngrok-free.app"}
+    (the keys 'url', 'ngrok_url' and 'public_url' also work) or with the plain URL as text.
+    """
+    now = time.monotonic()
+    cached = _cv_base_url_cache["url"]
+    if cached and not refresh and now - _cv_base_url_cache["fetched_at"] < CV_BASE_URL_CACHE_SECONDS:
+        return cached
+
+    endpoint = (settings.CV_BASE_URL_ENDPOINT or "").strip()
+    if not endpoint:
+        raise ValueError("CV_BASE_URL_ENDPOINT is not set, so the CV link can't be built")
+    headers = {"Accept": "application/json", "User-Agent": "NM-HireX"}
+    if settings.CV_BASE_URL_ENDPOINT_KEY:
+        headers["X-API-Key"] = settings.CV_BASE_URL_ENDPOINT_KEY
+    try:
+        request = urllib.request.Request(endpoint, headers=headers)
+        with urllib.request.urlopen(request, timeout=15) as response:
+            body = response.read(10_000).decode("utf-8", errors="replace").strip()
+    except Exception as exc:
+        raise ValueError(f"Could not get the CV server address: {exc}") from exc
+
+    try:
+        data = json.loads(body)
+    except json.JSONDecodeError:
+        data = body
+    if isinstance(data, dict):
+        data = next((data[key] for key in ("base_url", "url", "ngrok_url", "public_url") if data.get(key)), "")
+    base_url = str(data).strip().rstrip("/")
+    if urllib.parse.urlparse(base_url).scheme not in {"http", "https"}:
+        raise ValueError("The CV address endpoint did not return a web address")
+
+    _cv_base_url_cache.update(url=base_url, fetched_at=now)
+    return base_url
+
+
+def _cv_file_url(cv_link: str, refresh: bool = False) -> str:
+    """Join the stored CV path (e.g. '/Batch_1_CVs/x.pdf') to the CV server's current address.
+
+    Older rows hold a full URL with an expired ngrok address; only their path is kept.
+    """
+    parsed = urllib.parse.urlparse(cv_link)
+    path = parsed.path if parsed.scheme in {"http", "https"} else cv_link.split("?")[0]
+    path = urllib.parse.unquote(path).strip().lstrip("/")
+    if not path or ".." in path.split("/"):
+        raise ValueError("The CV path is not valid")
+    return f"{_current_cv_base_url(refresh)}/{urllib.parse.quote(path, safe='/')}"
 
 
 def fetch_candidate_cv(db: Session, job_candidate_id: UUID) -> tuple[bytes, str, str]:
-    """Fetch a candidate's CV from its stored `cv_link` so the dashboard can offer it as a download.
+    """Fetch a candidate's CV from the CV server so recruiters can view or download it.
 
-    Returns (file bytes, content type, download filename such as 'Aman_Jain_CV.pdf').
-    Raises LookupError when there is no CV link, ValueError when the file can't be fetched.
+    Returns (file bytes, content type, filename such as 'Aman_Jain_CV.pdf').
+    Raises LookupError when there is no CV path, ValueError when the file can't be fetched.
     """
     job_candidate = db.get(JobCandidate, job_candidate_id)
     cv_link = (job_candidate.cv_link or "").strip() if job_candidate else ""
     if not cv_link:
         raise LookupError("No CV link for this candidate")
-    if urllib.parse.urlparse(cv_link).scheme not in {"http", "https"}:
-        raise ValueError("The CV link is not a web address")
 
-    request = urllib.request.Request(
-        cv_link,
-        # Free ngrok links otherwise answer with their 'browser warning' page instead of the file
-        headers={"ngrok-skip-browser-warning": "true", "User-Agent": "NM-HireX"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            data = response.read(CV_MAX_BYTES + 1)
-            content_type = response.headers.get_content_type()
-    except Exception as exc:
-        raise ValueError(f"Could not fetch the CV: {exc}") from exc
+    # Second try asks for a fresh address, in case ngrok restarted within the cached minute
+    for refresh in (False, True):
+        request = urllib.request.Request(
+            _cv_file_url(cv_link, refresh),
+            # Free ngrok links otherwise answer with their 'browser warning' page instead of the file
+            headers={"ngrok-skip-browser-warning": "true", "User-Agent": "NM-HireX"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                data = response.read(CV_MAX_BYTES + 1)
+                content_type = response.headers.get_content_type()
+            break
+        except Exception as exc:
+            if refresh:
+                raise ValueError(f"Could not fetch the CV: {exc}") from exc
     if len(data) > CV_MAX_BYTES:
         raise ValueError("The CV file is larger than 20 MB")
 

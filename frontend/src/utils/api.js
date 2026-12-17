@@ -1081,18 +1081,41 @@ export const clearAllSavedContactHistory = async () => {
 // DOWNLOAD CANDIDATE CV (backend fetches it from cv_link)
 // --------------------------------------------------
 
-export const downloadCandidateCv = async (jobCandidateId) => {
-  const response = await fetch(`${API_BASE_URL}/user/job-candidates/${jobCandidateId}/cv`, {
-    headers: getHeaders(),
-  });
+const fetchCandidateCv = async (jobCandidateId, inline = false) => {
+  const response = await fetch(
+    `${API_BASE_URL}/user/job-candidates/${jobCandidateId}/cv${inline ? "?inline=true" : ""}`,
+    { headers: getHeaders() }
+  );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Could not download the CV."));
+    throw new Error(await getErrorMessage(response, "Could not load the CV."));
   }
 
   const disposition = response.headers.get("Content-Disposition") || "";
   const filename = /filename="([^"]+)"/.exec(disposition)?.[1] || "CV.pdf";
-  const fileUrl = URL.createObjectURL(await response.blob());
+  return { blob: await response.blob(), filename };
+};
+
+// Opens the CV in a new tab
+export const viewCandidateCv = async (jobCandidateId) => {
+  // Open the tab during the click itself; opened later, the browser's popup blocker would stop it
+  const tab = window.open("", "_blank");
+  try {
+    const { blob } = await fetchCandidateCv(jobCandidateId, true);
+    const fileUrl = URL.createObjectURL(blob);
+    if (tab) tab.location.href = fileUrl;
+    else window.open(fileUrl, "_blank");
+    setTimeout(() => URL.revokeObjectURL(fileUrl), 60_000);
+  } catch (err) {
+    tab?.close();
+    throw err;
+  }
+};
+
+// Saves the CV as a file
+export const downloadCandidateCv = async (jobCandidateId) => {
+  const { blob, filename } = await fetchCandidateCv(jobCandidateId);
+  const fileUrl = URL.createObjectURL(blob);
 
   // Save the file through a temporary link, then free the memory
   const link = document.createElement("a");

@@ -442,7 +442,7 @@ export default function PendingOutreach({ failed = false }) {
                         {/* CV link + comments (clicks here must not toggle row selection) */}
                         <td className="px-4 py-3.5 align-top" onClick={e => e.stopPropagation()}>
                           <div className="flex flex-col items-start gap-2">
-                            <CvLink href={candidate.cv_link} />
+                            <CvLink jobCandidateId={candidate.job_candidate_id} cvLink={candidate.cv_link} />
                             <CommentsExpander comments={candidate.comments} panelClassName="w-72" />
                           </div>
                         </td>
