@@ -14,7 +14,12 @@ export default function Login() {
   const [password, setPassword] = useState('');
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  // Shown once after being signed out because the account was made inactive
+  const [error, setError] = useState(() => {
+    const notice = sessionStorage.getItem('loginNotice') || '';
+    sessionStorage.removeItem('loginNotice');
+    return notice;
+  });
 
   const handleSubmit = async (e) => {
     e.preventDefault();

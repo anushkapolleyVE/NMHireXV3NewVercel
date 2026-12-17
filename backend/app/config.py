@@ -160,6 +160,8 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 540
     ADMIN_ACTION_PASSWORD: str = "admin@123"
+    # Needed to make users active or inactive on the admin Users page; empty turns the change off
+    USER_STATUS_PASSWORD: str = ""
     # Admin login account, created or updated at startup when both email and password are set
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""

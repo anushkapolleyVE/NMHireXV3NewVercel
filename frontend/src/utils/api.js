@@ -718,6 +718,24 @@ export const markClaimTransferSeen = (transferId) => postJson(
   'Failed to dismiss notification.',
 );
 
+// Admin: every registered user, with whether they can log in
+export const getAdminUsers = async () => {
+  const response = await fetch(`${API_BASE_URL}/admin/users`, { headers: getHeaders() });
+  if (!response.ok) throw new Error(await getErrorMessage(response, 'Failed to load users.'));
+  return response.json();
+};
+
+// Admin: make one or more users active (can log in) or inactive (blocked); needs the user-status password
+export const setUsersStatus = async (userIds, isActive, password) => {
+  const response = await fetch(`${API_BASE_URL}/admin/users/status`, {
+    method: 'POST',
+    headers: { ...getHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user_ids: userIds, is_active: isActive, password }),
+  });
+  if (!response.ok) throw new Error(await getErrorMessage(response, 'Failed to change status.'));
+  return response.json();
+};
+
 export const getAllCandidates = async () => {
   const res = await fetch(`${API_BASE_URL}/user/candidates`, {
     headers: getHeaders()

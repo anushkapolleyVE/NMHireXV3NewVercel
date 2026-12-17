@@ -1949,7 +1949,6 @@ def login(
 
     if (
         not user
-        or not user.is_active
         or not user.password_hash
         or not verify_password(form_data.password, user.password_hash)
     ):
@@ -1957,6 +1956,12 @@ def login(
             status_code=401,
             detail="Invalid email or password",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Your account is inactive. Please contact your admin.",
         )
 
     if user.status not in {"APPROVED", "ACTIVE", "PENDING"}:
@@ -2432,6 +2437,54 @@ class ClaimTransferRequest(BaseModel):
     from_user_id: UUID = Field(description="Recruiter who holds the claims now.")
     to_user_id: UUID = Field(description="Recruiter who receives the claims.")
     job_candidate_ids: list[UUID] = Field(description="Candidate-job records whose claims move.")
+
+
+def _user_row(u: User) -> dict:
+    return {
+        "id": str(u.id),
+        "name": u.name,
+        "email": u.email,
+        "role": u.role,
+        "is_active": bool(u.is_active),
+        "created_at": u.created_at.isoformat() if u.created_at else None,
+    }
+
+
+@router.get("/admin/users", dependencies=[Depends(require_admin)])
+def api_admin_users(db: Session = Depends(get_db)):
+    """Every registered user, with whether they can log in."""
+    users = db.scalars(select(User).order_by(User.created_at.desc())).all()
+    return [_user_row(u) for u in users]
+
+
+class UserStatusRequest(BaseModel):
+    user_ids: list[UUID] = Field(min_length=1, description="Users whose status changes.")
+    is_active: bool = Field(description="True lets them log in; False blocks them.")
+    password: str = Field(description="The user-status password, asked for on every change.")
+
+
+@router.post("/admin/users/status")
+def api_set_users_status(
+    req: UserStatusRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Make one or more users active or inactive. Inactive users cannot log in and are signed out."""
+    expected = settings.USER_STATUS_PASSWORD
+    if not expected:
+        raise HTTPException(status_code=503, detail="Changing user status is turned off: USER_STATUS_PASSWORD is not set on the server.")
+    if not secrets.compare_digest(req.password.encode(), expected.encode()):
+        raise HTTPException(status_code=403, detail="Wrong password. Status not changed.")
+    ids = set(req.user_ids)
+    if admin.id in ids and not req.is_active:
+        raise HTTPException(status_code=400, detail="You cannot make your own account inactive. Untick yourself and try again.")
+    users = db.scalars(select(User).where(User.id.in_(ids))).all()
+    if len(users) != len(ids):
+        raise HTTPException(status_code=404, detail="Some of the selected users were not found. Reload the page.")
+    for user in users:
+        user.is_active = req.is_active
+    db.commit()
+    return {"updated": len(users), "users": [_user_row(u) for u in users]}
 
 
 @router.get("/admin/claims/recruiters", dependencies=[Depends(require_admin)])
