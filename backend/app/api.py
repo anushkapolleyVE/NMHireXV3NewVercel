@@ -1949,7 +1949,6 @@ def login(
 
     if (
         not user
-        or not user.is_active
         or not user.password_hash
         or not verify_password(form_data.password, user.password_hash)
     ):
@@ -1957,6 +1956,12 @@ def login(
             status_code=401,
             detail="Invalid email or password",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Your account is inactive. Please contact your admin.",
         )
 
     if user.status not in {"APPROVED", "ACTIVE", "PENDING"}:
@@ -2430,6 +2435,47 @@ class ClaimTransferRequest(BaseModel):
     from_user_id: UUID = Field(description="Recruiter who holds the claims now.")
     to_user_id: UUID = Field(description="Recruiter who receives the claims.")
     job_candidate_ids: list[UUID] = Field(description="Candidate-job records whose claims move.")
+
+
+def _user_row(u: User) -> dict:
+    return {
+        "id": str(u.id),
+        "name": u.name,
+        "email": u.email,
+        "role": u.role,
+        "is_active": bool(u.is_active),
+        "created_at": u.created_at.isoformat() if u.created_at else None,
+    }
+
+
+@router.get("/admin/users", dependencies=[Depends(require_admin)])
+def api_admin_users(db: Session = Depends(get_db)):
+    """Every registered user, with whether they can log in."""
+    users = db.scalars(select(User).order_by(User.created_at.desc())).all()
+    return [_user_row(u) for u in users]
+
+
+class UserActiveRequest(BaseModel):
+    is_active: bool = Field(description="True lets the user log in; False blocks them.")
+
+
+@router.patch("/admin/users/{user_id}/active")
+def api_set_user_active(
+    user_id: UUID,
+    req: UserActiveRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Activate or deactivate a user. An inactive user cannot log in, and is signed out of open sessions."""
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.id == admin.id and not req.is_active:
+        raise HTTPException(status_code=400, detail="You cannot deactivate your own account")
+    user.is_active = req.is_active
+    db.commit()
+    db.refresh(user)
+    return _user_row(user)
 
 
 @router.get("/admin/claims/recruiters", dependencies=[Depends(require_admin)])

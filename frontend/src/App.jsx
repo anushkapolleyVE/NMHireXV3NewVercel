@@ -14,6 +14,7 @@ import WhatsAppGateway from './pages/WhatsAppGateway';
 import ContactHistoryManager from './pages/ContactHistoryManager';
 import Updates from './pages/Updates';
 import InterviewResults from './pages/InterviewResults';
+import Users from './pages/Users';
 import ClaimAlerts from './components/ClaimAlerts';
 import ClaimTransferAlerts from './components/ClaimTransferAlerts';
 
@@ -44,6 +45,7 @@ function App() {
       <Route path="/schedule/:candidateId" element={<ScheduleInterview />} />
       <Route path="/reschedule/:token" element={<Reschedule />} />
       <Route path="/requisitions/:vereq/matches" element={<TopCandidates />} />
+      <Route path="/users" element={<AdminRoute><Users /></AdminRoute>} />
       <Route path="/whatsapp-gateway" element={<AdminRoute><WhatsAppGateway /></AdminRoute>} />
       <Route path="/contact-history" element={<AdminRoute><ContactHistoryManager /></AdminRoute>} />
       <Route path="/contact-history-manager" element={<AdminRoute><ContactHistoryManager /></AdminRoute>} />
