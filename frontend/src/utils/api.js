@@ -725,14 +725,14 @@ export const getAdminUsers = async () => {
   return response.json();
 };
 
-// Admin: make a user active (can log in) or inactive (blocked)
-export const setUserActive = async (userId, isActive) => {
-  const response = await fetch(`${API_BASE_URL}/admin/users/${encodeURIComponent(userId)}/active`, {
-    method: 'PATCH',
+// Admin: make one or more users active (can log in) or inactive (blocked); needs the user-status password
+export const setUsersStatus = async (userIds, isActive, password) => {
+  const response = await fetch(`${API_BASE_URL}/admin/users/status`, {
+    method: 'POST',
     headers: { ...getHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ is_active: isActive }),
+    body: JSON.stringify({ user_ids: userIds, is_active: isActive, password }),
   });
-  if (!response.ok) throw new Error(await getErrorMessage(response, 'Failed to update user.'));
+  if (!response.ok) throw new Error(await getErrorMessage(response, 'Failed to change status.'));
   return response.json();
 };
 

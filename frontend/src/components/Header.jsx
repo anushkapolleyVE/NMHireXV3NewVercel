@@ -141,6 +141,7 @@ export default function Header({ showNav = true, wide = false }) {
     { name: 'Candidates', path: '/candidates', icon: 'users' },
     { name: 'Updates', path: '/updates', icon: 'bell' },
     { name: 'Contact History', path: '/contact-history', icon: 'history', adminOnly: true },
+    { name: 'Users', path: '/users', icon: 'users', adminOnly: true },
     { name: 'WhatsApp Gateway', path: '/whatsapp-gateway', icon: 'chat', adminOnly: true, statusDot: true },
   ].filter((item) => isAdmin || !item.adminOnly);
 

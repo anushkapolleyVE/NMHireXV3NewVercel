@@ -2455,27 +2455,34 @@ def api_admin_users(db: Session = Depends(get_db)):
     return [_user_row(u) for u in users]
 
 
-class UserActiveRequest(BaseModel):
-    is_active: bool = Field(description="True lets the user log in; False blocks them.")
+class UserStatusRequest(BaseModel):
+    user_ids: list[UUID] = Field(min_length=1, description="Users whose status changes.")
+    is_active: bool = Field(description="True lets them log in; False blocks them.")
+    password: str = Field(description="The user-status password, asked for on every change.")
 
 
-@router.patch("/admin/users/{user_id}/active")
-def api_set_user_active(
-    user_id: UUID,
-    req: UserActiveRequest,
+@router.post("/admin/users/status")
+def api_set_users_status(
+    req: UserStatusRequest,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Activate or deactivate a user. An inactive user cannot log in, and is signed out of open sessions."""
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    if user.id == admin.id and not req.is_active:
-        raise HTTPException(status_code=400, detail="You cannot deactivate your own account")
-    user.is_active = req.is_active
+    """Make one or more users active or inactive. Inactive users cannot log in and are signed out."""
+    expected = settings.USER_STATUS_PASSWORD
+    if not expected:
+        raise HTTPException(status_code=503, detail="Changing user status is turned off: USER_STATUS_PASSWORD is not set on the server.")
+    if not secrets.compare_digest(req.password.encode(), expected.encode()):
+        raise HTTPException(status_code=403, detail="Wrong password. Status not changed.")
+    ids = set(req.user_ids)
+    if admin.id in ids and not req.is_active:
+        raise HTTPException(status_code=400, detail="You cannot make your own account inactive. Untick yourself and try again.")
+    users = db.scalars(select(User).where(User.id.in_(ids))).all()
+    if len(users) != len(ids):
+        raise HTTPException(status_code=404, detail="Some of the selected users were not found. Reload the page.")
+    for user in users:
+        user.is_active = req.is_active
     db.commit()
-    db.refresh(user)
-    return _user_row(user)
+    return {"updated": len(users), "users": [_user_row(u) for u in users]}
 
 
 @router.get("/admin/claims/recruiters", dependencies=[Depends(require_admin)])
