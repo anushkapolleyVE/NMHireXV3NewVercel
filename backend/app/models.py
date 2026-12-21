@@ -563,6 +563,68 @@ class ClaimTransferItem(Base):
 
 
 # ============================================================
+# 5d. REQUISITIONS (Requisition details sent with send-array)
+# ============================================================
+class Requisition(Base):
+    """One requisition's details as sent in the `requisitions` block of /outreach/send-array.
+
+    Keyed by the requisition number (`requisition_key`, e.g. '1326' for both 1326 and VE1326), so a
+    later payload for the same requisition updates this row. `raw` keeps the block exactly as received.
+    Candidates link to it through their own `requisition_id`.
+    """
+    __tablename__ = "requisitions"
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4,
+        doc="Primary key UUID for this requisition row."
+    )
+    requisition_key: Mapped[str] = mapped_column(
+        String(100), unique=True, index=True, nullable=False,
+        doc="Requisition number used to match candidates (digits only when the ID has them, e.g. '1326')."
+    )
+    external_id: Mapped[str | None] = mapped_column(String(100), nullable=True, doc="`id` exactly as sent.")
+    job_title: Mapped[str | None] = mapped_column(String(255), nullable=True, doc="`jobTitle`.")
+    department: Mapped[str | None] = mapped_column(String(255), nullable=True, doc="`department`.")
+    job_description: Mapped[str | None] = mapped_column(Text, nullable=True, doc="`jobDescription`.")
+    key_skills: Mapped[str | None] = mapped_column(Text, nullable=True, doc="`keySkills`.")
+    location: Mapped[str | None] = mapped_column(String(255), nullable=True, doc="`location`.")
+    minimum_exp: Mapped[str | None] = mapped_column(String(100), nullable=True, doc="`minimumExp`.")
+    minimum_qualification: Mapped[str | None] = mapped_column(String(255), nullable=True, doc="`minimumQualification`.")
+    primary_role: Mapped[str | None] = mapped_column(String(255), nullable=True, doc="`primaryRole`.")
+    required_by: Mapped[str | None] = mapped_column(String(100), nullable=True, doc="`reqiredBy` (spelled so in the payload).")
+    employment_type: Mapped[str | None] = mapped_column(String(100), nullable=True, doc="`employmentType`.")
+    shift_type: Mapped[str | None] = mapped_column(String(100), nullable=True, doc="`shiftType`.")
+    job_nature_type: Mapped[str | None] = mapped_column(String(100), nullable=True, doc="`jobNatureType`.")
+    requested_by: Mapped[str | None] = mapped_column(String(255), nullable=True, doc="`requested_by`.")
+    requested_by_email: Mapped[str | None] = mapped_column(String(255), nullable=True, doc="`requested_by_email`.")
+    status: Mapped[str | None] = mapped_column(String(100), nullable=True, doc="Requisition `status` (not the candidate's screening status).")
+    change_status_by: Mapped[str | None] = mapped_column(String(255), nullable=True, doc="`changeStatusBy`.")
+    change_status_by_email: Mapped[str | None] = mapped_column(String(255), nullable=True, doc="`changeStatusByEmail`.")
+    status_note: Mapped[str | None] = mapped_column(Text, nullable=True, doc="`statusNote`.")
+    budget: Mapped[str | None] = mapped_column(String(100), nullable=True, doc="`budget`, as sent.")
+    no_of_positions: Mapped[int | None] = mapped_column(Integer, nullable=True, doc="`noOfPositions`.")
+    is_technical: Mapped[bool | None] = mapped_column(
+        Boolean, nullable=True,
+        doc="`is_technical`; sent to /add-candidate as technical_round (true = 1, false = 0)."
+    )
+    template_id: Mapped[str | None] = mapped_column(String(100), nullable=True, doc="`template_Id`.")
+    source_created_at: Mapped[str | None] = mapped_column(String(64), nullable=True, doc="`createdAt`, as sent.")
+    source_updated_at: Mapped[str | None] = mapped_column(String(64), nullable=True, doc="`updatedAt`, as sent.")
+    approval_date: Mapped[str | None] = mapped_column(String(64), nullable=True, doc="`approvalDate`, as sent.")
+    is_private: Mapped[bool | None] = mapped_column(Boolean, nullable=True, doc="`is_private`.")
+    time_ago: Mapped[str | None] = mapped_column(String(100), nullable=True, doc="`time_ago`, as sent.")
+    status_code: Mapped[str | None] = mapped_column(String(50), nullable=True, doc="`statusCode` of the last payload.")
+    message: Mapped[str | None] = mapped_column(Text, nullable=True, doc="`message` of the last payload.")
+    raw: Mapped[dict | None] = mapped_column(JSONB, nullable=True, doc="The requisition block exactly as last received.")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False), default=ist_now, doc="When HireX first stored this requisition (IST)."
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False), default=ist_now, onupdate=ist_now, doc="When HireX last updated it (IST)."
+    )
+
+
+# ============================================================
 # 6. RESET_PHONE_HISTORY (Persistent History for Contact History Manager)
 # ============================================================
 class ResetPhoneHistory(Base):

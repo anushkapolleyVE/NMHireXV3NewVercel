@@ -1773,6 +1773,7 @@ from .tools_function import (
     transfer_claims,
     TransferConflict,
     hidden_from_recruiter,
+    technical_round_for,
     get_job_candidates,
     get_outreach_candidates,
     get_user_dashboard,
@@ -2823,7 +2824,8 @@ def api_scheduling_confirm(
                 "interview_date": dt.strftime("%Y-%m-%d"),
                 "interview_time": dt.strftime("%H:%M"),
                 "experience": cand_exp_val,
-                "technical_round": 1,
+                # From the requisition's is_technical sent with send-array (1 when not known)
+                "technical_round": technical_round_for(db, requisition_id),
                 "one2one_round": 1,
                 "comm_skill_rating": 4,
                 "cultural_fit_rating": 4,
@@ -3042,12 +3044,19 @@ async def api_send_outreach_endpoint(
     job_id = None
     company_name = None
     automate = "yes"
+    # Batch-level requisition details (each candidate may also carry its own)
+    batch_requisitions = None
+    batch_status_code = None
+    batch_message = None
 
     if isinstance(body, list):
         candidates_list = body
     elif isinstance(body, dict):
         automate = body.get("automate", "yes")
         if "candidates" in body and isinstance(body["candidates"], list):
+            batch_requisitions = body.get("requisitions")
+            batch_status_code = body.get("statusCode")
+            batch_message = body.get("message")
             candidates_list = body["candidates"]
             job_id = body.get("job_id")
             company_name = body.get("company_name")
@@ -3090,6 +3099,9 @@ async def api_send_outreach_endpoint(
             company_name=company_name,
             user_id=user.id if user else None,
             automate=automate,
+            requisitions=batch_requisitions,
+            status_code=batch_status_code,
+            message=batch_message,
         )
         return {"success": True, "data": result}
     except ValueError as exc:

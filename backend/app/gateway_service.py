@@ -153,7 +153,7 @@ def fetch_interview_results(
     """Retrieve candidate post-interview results and test scores from WhatsApp Gateway.
 
     Detailed Functionality:
-    - Queries the endpoint `/api/integrations/whatsapp/raw/interview-list` via HTTP POST.
+    - Queries the endpoint `/api/integrations/whatsapp/raw/interview-list` via HTTP..fT.
     - Retrieves candidate test submissions, test scores, percentage ranks, outcome feedback,
       and completion statuses (e.g. 'Passed', 'Failed', 'Pending').
     - If `auto_paginate` is True, loops through all available result pages to compile a complete list.
@@ -525,7 +525,8 @@ def add_candidate(
         "salaryNegotiation": str(candidate_input.get("salaryNegotiation") or ""),
         "candidate_ques": str(candidate_input.get("candidate_ques") or ""),
         "interview_medium": str(candidate_input.get("interview_medium") or "NM Interview"),
-        "technical_round": 1,         # Fixed gateway requirement
+        # 1 or 0, from the requisition's is_technical when the caller passes it; 1 otherwise
+        "technical_round": 0 if str(candidate_input.get("technical_round", 1)).strip() == "0" else 1,
         "one2one_round": 1,           # Fixed gateway requirement
         "cultural_fit": str(candidate_input.get("cultural_fit") or ""),
         "request_id": request_id_val,

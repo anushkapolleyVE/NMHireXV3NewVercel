@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .models import (
+    Requisition,
     User,
     Job,
     Candidate,
@@ -2615,6 +2616,120 @@ def _apply_screening_fields(job_candidate: JobCandidate, item: dict) -> None:
             job_candidate.overall_score = parsed_score
 
 
+def requisition_key(value) -> str:
+    """Number that identifies a requisition, so 1326, '1326', 'VE1326' and 'VEREQ1326' all match."""
+    text = str(value if value is not None else "").strip()
+    digits = re.sub(r"\D", "", text)
+    return str(int(digits)) if digits else text.upper()
+
+
+def _flag(value) -> bool | None:
+    """true/false from a payload value (true, 'true', 1, '1', 'yes'); None when not sent."""
+    if value is None or str(value).strip() == "":
+        return None
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "y"}
+
+
+def _text(value, limit: int | None = None) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, (list, dict)):
+        value = ", ".join(str(v) for v in value) if isinstance(value, list) else json.dumps(value)
+    text = str(value).strip()
+    if not text:
+        return None
+    return text[:limit] if limit else text
+
+
+def _int(value) -> int | None:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+# Payload key -> (Requisition column, converter)
+_REQUISITION_FIELDS = {
+    "jobTitle": ("job_title", lambda v: _text(v, 255)),
+    "department": ("department", lambda v: _text(v, 255)),
+    "jobDescription": ("job_description", _text),
+    "keySkills": ("key_skills", _text),
+    "location": ("location", lambda v: _text(v, 255)),
+    "minimumExp": ("minimum_exp", lambda v: _text(v, 100)),
+    "minimumQualification": ("minimum_qualification", lambda v: _text(v, 255)),
+    "primaryRole": ("primary_role", lambda v: _text(v, 255)),
+    "reqiredBy": ("required_by", lambda v: _text(v, 100)),
+    "employmentType": ("employment_type", lambda v: _text(v, 100)),
+    "shiftType": ("shift_type", lambda v: _text(v, 100)),
+    "jobNatureType": ("job_nature_type", lambda v: _text(v, 100)),
+    "requested_by": ("requested_by", lambda v: _text(v, 255)),
+    "requested_by_email": ("requested_by_email", lambda v: _text(v, 255)),
+    "status": ("status", lambda v: _text(v, 100)),
+    "changeStatusBy": ("change_status_by", lambda v: _text(v, 255)),
+    "changeStatusByEmail": ("change_status_by_email", lambda v: _text(v, 255)),
+    "statusNote": ("status_note", _text),
+    "budget": ("budget", lambda v: _text(v, 100)),
+    "noOfPositions": ("no_of_positions", _int),
+    "is_technical": ("is_technical", _flag),
+    "template_Id": ("template_id", lambda v: _text(v, 100)),
+    "createdAt": ("source_created_at", lambda v: _text(v, 64)),
+    "updatedAt": ("source_updated_at", lambda v: _text(v, 64)),
+    "approvalDate": ("approval_date", lambda v: _text(v, 64)),
+    "is_private": ("is_private", _flag),
+    "time_ago": ("time_ago", lambda v: _text(v, 100)),
+}
+
+
+def _requisition_blocks(value) -> list[dict]:
+    """The `requisitions` value as a list of objects (it may be sent as one object or a list)."""
+    if isinstance(value, dict):
+        return [value]
+    if isinstance(value, list):
+        return [v for v in value if isinstance(v, dict)]
+    return []
+
+
+def save_requisitions(db: Session, requisitions, status_code=None, message=None) -> list[str]:
+    """Insert or update requisition rows from a send-array `requisitions` block; returns their keys.
+
+    Only fields present in the block are written, so a later, shorter payload keeps what is stored.
+    """
+    saved = []
+    for block in _requisition_blocks(requisitions):
+        raw_id = block.get("id") if block.get("id") is not None else block.get("requisition_id")
+        key = requisition_key(raw_id)
+        if not key:
+            continue
+        row = db.scalar(select(Requisition).where(Requisition.requisition_key == key))
+        if row is None:
+            row = Requisition(requisition_key=key)
+            db.add(row)
+        row.external_id = _text(raw_id, 100)
+        for payload_key, (column, convert) in _REQUISITION_FIELDS.items():
+            if payload_key in block:
+                setattr(row, column, convert(block[payload_key]))
+        if status_code is not None:
+            row.status_code = _text(status_code, 50)
+        if message is not None:
+            row.message = _text(message)
+        row.raw = json.loads(json.dumps(block, default=str))
+        saved.append(key)
+    if saved:
+        db.flush()
+    return saved
+
+
+def technical_round_for(db: Session, requisition_id) -> int:
+    """technical_round for /add-candidate from the requisition's is_technical (1 when unknown)."""
+    key = requisition_key(requisition_id)
+    if not key:
+        return 1
+    is_technical = db.scalar(select(Requisition.is_technical).where(Requisition.requisition_key == key))
+    return 0 if is_technical is False else 1
+
+
 def send_naukri_outreach_array( 
     db: Session,
     job_id: UUID | None = None,
@@ -2622,6 +2737,9 @@ def send_naukri_outreach_array(
     company_name: str | None = None,
     user_id: UUID | None = None,
     automate: str | bool | None = "yes",
+    requisitions=None,
+    status_code=None,
+    message=None,
 ) -> dict:
     """Process an array of candidate records imported from Naukri, ATS, or recruiter spreadsheets.
     Detailed End-to-End Workflow:
@@ -2671,6 +2789,17 @@ def send_naukri_outreach_array(
     template_language = getattr(settings, "WHATSAPP_TEMPLATE_LANGUAGE", "en")
 
     candidate_list = candidates or []
+
+    # Requisition details: sent once for the batch and/or with each candidate; stored before the candidates
+    saved_requisitions = save_requisitions(db, requisitions, status_code, message)
+    for item in candidate_list:
+        if isinstance(item, dict) and item.get("requisitions") is not None:
+            saved_requisitions += save_requisitions(
+                db, item.get("requisitions"), item.get("statusCode"), item.get("message"),
+            )
+    if saved_requisitions:
+        db.commit()
+
     results = []
     sent_count = 0
     queued_count = 0
