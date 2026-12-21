@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useState, useEffect, useRef } from 'react';
 import ClaimNotifications from './ClaimNotifications';
+import { getUserName, isAdmin as isAdminUser, signOut } from '../utils/session';
 
 // Inline SVG icons (no icon library is installed in this project).
 const ICONS = {
@@ -90,13 +91,13 @@ const INACTIVE_CLASS = `${ITEM_BASE} text-slate-400 hover:bg-slate-800/60 hover:
 export default function Header({ showNav = true, wide = false }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const isAdmin = sessionStorage.getItem('userRole') === 'ADMIN';
+  const isAdmin = isAdminUser();
   const [userName, setUserName] = useState('User');
   const [openMenu, setOpenMenu] = useState(null);
   const navRef = useRef(null);
 
   useEffect(() => {
-    const name = sessionStorage.getItem('userName');
+    const name = getUserName();
     if (name) {
       setUserName(name);
     }
@@ -145,8 +146,9 @@ export default function Header({ showNav = true, wide = false }) {
     { name: 'WhatsApp Gateway', path: '/whatsapp-gateway', icon: 'chat', adminOnly: true, statusDot: true },
   ].filter((item) => isAdmin || !item.adminOnly);
 
-  const handleSignOut = () => {
-    ['accessToken', 'userId', 'userName', 'userEmail', 'userRole'].forEach((key) => sessionStorage.removeItem(key));
+  // Removes the login cookie, which signs out every tab
+  const handleSignOut = async () => {
+    await signOut();
     navigate('/');
   };
 

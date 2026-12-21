@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Header from '../components/Header';
 import { getAdminUsers, setUsersStatus } from '../utils/api';
+import { getUserId } from '../utils/session';
 
 // Admin page: every registered user and whether they can log in.
 // Tick one, several or all, then make them Active or Inactive; every change asks for the user-status password.
@@ -16,7 +17,7 @@ export default function Users() {
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [saving, setSaving] = useState(false);
-  const myId = sessionStorage.getItem('userId');
+  const myId = getUserId();
 
   useEffect(() => {
     getAdminUsers().then(setUsers).catch(err => setError(err.message));

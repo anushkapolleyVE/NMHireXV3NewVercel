@@ -1,8 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import Header from '../components/Header';
-
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api').replace(/\/+$/, '');
+import { API_BASE_URL, refreshSession, saveSession, takeLoginNotice } from '../utils/session';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -15,11 +14,16 @@ export default function Login() {
 
   const [loading, setLoading] = useState(false);
   // Shown once after being signed out because the account was made inactive
-  const [error, setError] = useState(() => {
-    const notice = sessionStorage.getItem('loginNotice') || '';
-    sessionStorage.removeItem('loginNotice');
-    return notice;
-  });
+  const [error, setError] = useState(takeLoginNotice);
+
+  // Already signed in (e.g. the site opened in a new tab): go straight to the dashboard
+  useEffect(() => {
+    let active = true;
+    refreshSession().then((session) => {
+      if (active && session) navigate('/dashboard', { replace: true });
+    });
+    return () => { active = false; };
+  }, [navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -35,6 +39,8 @@ export default function Login() {
 
       const response = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
+        // Lets the browser store the login cookie the backend sets
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
@@ -47,12 +53,9 @@ export default function Login() {
         throw new Error(data.detail || 'Login failed.');
       }
 
-      sessionStorage.setItem('accessToken', data.access_token);
-      sessionStorage.setItem('userId', data.user.id);
-      sessionStorage.setItem('userName', data.user.name);
-      sessionStorage.setItem('userEmail', data.user.email);
-      sessionStorage.setItem('userRole', data.user.role);
-      
+      // The token itself stays in the HttpOnly cookie; only the profile is kept here
+      saveSession(data.user);
+
       navigate('/dashboard');
     } catch (err) {
       setError(err.message || 'Login failed. Please try again.');

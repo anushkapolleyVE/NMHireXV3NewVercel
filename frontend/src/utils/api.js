@@ -489,28 +489,10 @@
 //   return response.json();
 // };
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api").replace(/\/+$/, "");
-/*
-  Your backend requires X-User-Id for:
-  - creating a job
-  - screening a job
-  - fetching candidates
 
-  For now we read it from sessionStorage.
-  Later we can connect this to your login properly.
-*/
-const getUserId = () => {
-  return sessionStorage.getItem("userId");
-};
-
-const getHeaders = () => {
-  const token = sessionStorage.getItem("accessToken");
-
-  return token
-    ? {
-        "Authorization": `Bearer ${token}`,
-      }
-    : {};
-};
+// Login travels in the HttpOnly cookie, which main.jsx adds to every API call,
+// so requests need no Authorization header. Kept so callers can still spread it.
+const getHeaders = () => ({});
 
 const getErrorMessage = async (response, fallback) => {
   try {

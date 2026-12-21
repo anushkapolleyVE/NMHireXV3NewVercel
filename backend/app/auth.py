@@ -4,27 +4,109 @@ This module provides authentication, password hashing, and role-based access con
 1. Password Security: Uses `bcrypt` with automated salt generation for secure password hashing and verification.
 2. Token Lifecycle: Issues signed JWT access tokens containing user identity (`sub`), email, role, and expiration.
 3. Fast-API Dependencies:
-   - `get_current_user`: Validates incoming Bearer JWT tokens, decodes payload, and retrieves the active user.
+   - `get_current_user`: Validates the JWT (Bearer header, or the HttpOnly login cookie shared by all tabs),
+     decodes payload, and retrieves the active user.
    - `require_admin`: Enforces administrative privileges for protected admin-only routes.
 """
 
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import bcrypt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .config import settings
+from .config import TRUSTED_ORIGINS, settings
 from .database import SessionLocal, get_db
 from .models import User
 
 # OAuth2 password bearer scheme that extracts Bearer token from the 'Authorization' header.
 # Points to the login endpoint URL for OpenAPI/Swagger UI integration.
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+# auto_error=False: with no header we fall back to the login cookie (see request_token).
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
+
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _cookie_options() -> dict:
+    """SameSite / Secure / Domain for the login cookie, from settings (see config.py)."""
+    https_frontend = (settings.FRONTEND_URL or "").lower().startswith("https://")
+    samesite = (settings.AUTH_COOKIE_SAMESITE or "").strip().lower()
+    if samesite not in {"lax", "strict", "none"}:
+        samesite = "none" if https_frontend else "lax"
+    secure_setting = (settings.AUTH_COOKIE_SECURE or "").strip().lower()
+    secure = secure_setting in {"1", "true", "yes"} if secure_setting else https_frontend
+    if samesite == "none":
+        secure = True  # browsers drop SameSite=None cookies that are not Secure
+    return {
+        "httponly": True,
+        "samesite": samesite,
+        "secure": secure,
+        "domain": (settings.AUTH_COOKIE_DOMAIN or "").strip() or None,
+        "path": "/",
+    }
+
+
+def set_auth_cookie(response: Response, token: str) -> None:
+    """Store the JWT in an HttpOnly cookie so every tab of the browser shares the login."""
+    response.set_cookie(
+        settings.AUTH_COOKIE_NAME,
+        token,
+        max_age=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        **_cookie_options(),
+    )
+
+
+def clear_auth_cookie(response: Response) -> None:
+    """Remove the login cookie (same attributes as when it was set, or browsers keep it)."""
+    response.delete_cookie(settings.AUTH_COOKIE_NAME, **_cookie_options())
+
+
+def _origin_of(url: str | None) -> str | None:
+    if not url:
+        return None
+    parts = urlsplit(url)
+    if not parts.scheme or not parts.netloc:
+        return None
+    return f"{parts.scheme}://{parts.netloc}".lower()
+
+
+def _cookie_allowed(request: Request) -> bool:
+    """Whether the login cookie may be used for this request (guards against CSRF).
+
+    Browsers send the cookie on requests made by any site, so it is only honoured when the
+    request comes from one of our own frontends (config.TRUSTED_ORIGINS). Cross-site requests
+    always carry an Origin header; without one, a write must at least have a trusted Referer.
+    """
+    trusted = {o.lower() for o in TRUSTED_ORIGINS}
+    origin = _origin_of(request.headers.get("origin"))
+    if origin:
+        return origin in trusted
+    referer = _origin_of(request.headers.get("referer"))
+    if referer:
+        return referer in trusted
+    # No Origin and no Referer: a same-origin page load or a non-browser client.
+    # Allow reads, but never a write, on the cookie alone.
+    return request.method.upper() in _SAFE_METHODS
+
+
+def request_token(request: Request, bearer: str | None = None) -> str | None:
+    """The JWT for this request: the Bearer header first, then the login cookie."""
+    if bearer:
+        return bearer
+    header = request.headers.get("authorization") or ""
+    if header.lower().startswith("bearer "):
+        token = header.split(" ", 1)[1].strip()
+        if token:
+            return token
+    cookie = request.cookies.get(settings.AUTH_COOKIE_NAME)
+    if cookie and _cookie_allowed(request):
+        return cookie
+    return None
 
 
 def hash_password(password: str) -> str:
@@ -113,13 +195,15 @@ def create_access_token(user: User) -> str:
 
 
 def get_current_user(
-    token: str = Depends(oauth2_scheme),
+    request: Request,
+    bearer: str | None = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    """FastAPI dependency to extract and authenticate the current user from the Bearer JWT token.
+    """FastAPI dependency to extract and authenticate the current user from the JWT.
 
     Detailed Functionality:
-    - Extracts token from `Authorization: Bearer <token>` header via `oauth2_scheme`.
+    - Takes the token from the `Authorization: Bearer <token>` header (Swagger, API clients),
+      or else from the HttpOnly login cookie set at /auth/login (the web app, in every tab).
     - Decodes and validates signature and expiration using `JWT_SECRET_KEY`.
     - Extracts subject (`sub`) claim and parses as UUID.
     - Queries database for the User record.
@@ -141,6 +225,10 @@ def get_current_user(
         detail="Could not validate authentication credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+    token = request_token(request, bearer)
+    if not token:
+        raise credentials_exception
 
     try:
         payload = jwt.decode(
