@@ -3078,7 +3078,7 @@ async def api_send_outreach_endpoint(
                 status_code=400,
                 detail=(
                     "Expected an array of candidate objects with mandatory fields: "
-                    "'user_name', 'email', 'phone_no', 'current_company', 'job_role', and 'requisition_id'"
+                    "'user_name', 'email', 'phone_no', 'current_company', 'job_role', and 00'requisition_id'"
                 ),
             )
     else:

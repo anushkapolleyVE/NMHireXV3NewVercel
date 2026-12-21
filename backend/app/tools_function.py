@@ -1888,6 +1888,28 @@ def handle_whatsapp_webhook(
     }
 
 
+INTERVIEW_DURATION_MINUTES = 60
+
+
+def add_to_calendar_link(scheduled_at: datetime, job_title: str | None, interview_link: str | None) -> str:
+    """Google Calendar link that opens a ready-made event for the interview (time is IST)."""
+    start = scheduled_at.strftime("%Y%m%dT%H%M%S")
+    end = (scheduled_at + timedelta(minutes=INTERVIEW_DURATION_MINUTES)).strftime("%Y%m%dT%H%M%S")
+    title = f"Interview - {job_title}" if job_title else "Interview"
+    details = "Your interview with NM Interview System."
+    if interview_link:
+        details += f"\nJoin here: {interview_link}"
+    query = urllib.parse.urlencode({
+        "action": "TEMPLATE",
+        "text": title,
+        "dates": f"{start}/{end}",
+        "ctz": "Asia/Kolkata",
+        "details": details,
+        "location": interview_link or "",
+    })
+    return f"https://calendar.google.com/calendar/render?{query}"
+
+
 def schedule_candidate_interview(
     db: Session,
     job_candidate_id: UUID,
@@ -1966,6 +1988,10 @@ def schedule_candidate_interview(
     db.commit()
 
     candidate = db.get(Candidate, job_candidate.candidate_id)
+    job = db.get(Job, job_candidate.job_id)
+    calendar_link = add_to_calendar_link(
+        scheduled_at, job.title if job else None, job_candidate.interview_link
+    )
 
     date_text = scheduled_at.strftime("%d %b %Y, %I:%M %p")
     frontend_url = getattr(settings, 'FRONTEND_URL', 'https://nmhireapi.vestaging.in/').rstrip('/')
@@ -1979,6 +2005,7 @@ def schedule_candidate_interview(
         )
         if job_candidate.interview_link:
             message += f"\n🔗 Interview Link:\n{job_candidate.interview_link}\n"
+        message += f"\n🗓️ Add to Calendar:\n{calendar_link}\n"
         message += "\nPlease be available a few minutes before the scheduled time."
     else:
         reschedule_link = f"{frontend_url}/reschedule/{job_candidate.reschedule_token}"
@@ -1989,6 +2016,7 @@ def schedule_candidate_interview(
         if job_candidate.interview_link:
             message += f"\n🔗 Interview Link:\n{job_candidate.interview_link}\n"
         # message += f"\n🔄 Need to pick a new time? Reschedule here:\n{reschedule_link}\n"
+        message += f"\n🗓️ Add to Calendar:\n{calendar_link}\n"
         message += "\nPlease be available a few minutes before the scheduled time."
 
     sent = _send_whatsapp_text_message(
