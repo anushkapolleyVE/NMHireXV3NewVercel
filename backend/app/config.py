@@ -167,6 +167,19 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: str = ""
     ADMIN_NAME: str = "Admin"
 
+    # Login session cookie (shared by every tab). It lasts as long as the JWT inside it.
+    AUTH_COOKIE_NAME: str = "nmhirex_session"
+    # "lax", "strict" or "none". Empty picks for you: "none" when FRONTEND_URL is https
+    # (frontend and API on different sites, e.g. Vercel and Render), "lax" otherwise (local dev).
+    AUTH_COOKIE_SAMESITE: str = ""
+    # Empty picks for you: secure when FRONTEND_URL is https. SameSite=none always needs secure.
+    AUTH_COOKIE_SECURE: str = ""
+    # Optional cookie domain, e.g. ".vestaging.in"; empty means the API's own host only
+    AUTH_COOKIE_DOMAIN: str = ""
+    # Extra frontend origins (comma-separated) allowed to use the login cookie,
+    # e.g. a Vercel preview URL. FRONTEND_URL and the built-in list are always allowed.
+    TRUSTED_ORIGINS: str = ""
+
     # ---------------------------------------------------------
     # AI MODELS
     # ---------------------------------------------------------
@@ -265,3 +278,28 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+# ---------------------------------------------------------
+# FRONTEND ORIGINS
+# ---------------------------------------------------------
+# Our own frontends. CORS allows these, and only these may use the login cookie.
+TRUSTED_ORIGINS = [
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://localhost:3000",
+    "http://127.0.0.1:5173",
+    "https://nm-hire-x.vercel.app",
+    "https://nm-hire-x-omega.vercel.app",
+    "https://nm-hire-xv-2new.vercel.app",
+    "https://nmhirexv3.vestaging.in",
+    "https://nm-hire-xv-3-c4m5.vercel.app",
+]
+for _origin in [settings.FRONTEND_URL, *settings.TRUSTED_ORIGINS.split(",")]:
+    _origin = (_origin or "").strip().rstrip("/")
+    if _origin and _origin not in TRUSTED_ORIGINS:
+        TRUSTED_ORIGINS.append(_origin)
+
+# CORS also answers any ngrok or Vercel site, but those are not trusted with the login cookie:
+# anyone can host a page there, so auth.py ignores the cookie on their requests.
+CORS_ORIGIN_REGEX = r"https://.*\.ngrok(-free)?\.app|https://.*\.vercel\.app"

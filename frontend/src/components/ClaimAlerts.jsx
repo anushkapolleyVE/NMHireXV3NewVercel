@@ -6,6 +6,7 @@ import {
   dismissToast, resetClaimStore, setToasts, setWaitingCandidates, useClaimStore,
 } from '../utils/claimStore';
 import { AlertCard } from './ClaimParts';
+import { PUBLIC_PATHS, getUserId, isAdmin, isSignedIn } from '../utils/session';
 
 const POLL_MS = 15000;
 
@@ -14,8 +15,6 @@ const alertKey = (candidate) => candidate.alert_key || candidate.job_candidate_i
 const MAX_TOASTS = 3;
 const MAX_REMEMBERED = 1000;
 
-// Pages without the recruiter app around them (sign-in, and the candidates' own scheduling links)
-export const PUBLIC_PATHS = [/^\/$/, /^\/login/, /^\/register/, /^\/schedule\//, /^\/reschedule\//];
 
 const notificationsSupported = () => typeof Notification !== 'undefined';
 const MAX_DESKTOP_NOTIFICATIONS = 3;
@@ -84,9 +83,9 @@ export default function ClaimAlerts() {
   const [permission, setPermission] = useState(notificationsSupported() ? Notification.permission : 'unsupported');
   const [askLater, setAskLater] = useState(() => sessionStorage.getItem('hirex.desktopAlerts.later') === '1');
 
-  const userId = sessionStorage.getItem('userId');
-  const signedInRecruiter = Boolean(sessionStorage.getItem('accessToken'))
-    && sessionStorage.getItem('userRole') !== 'ADMIN'
+  const userId = getUserId();
+  const signedInRecruiter = isSignedIn()
+    && !isAdmin()
     && !PUBLIC_PATHS.some((path) => path.test(location.pathname));
 
   // Poll for interested candidates nobody has claimed

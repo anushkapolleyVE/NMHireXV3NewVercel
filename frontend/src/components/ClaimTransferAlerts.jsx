@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getUnseenClaimTransfers, markClaimTransferSeen } from '../utils/api';
 import { CLAIMS_TRANSFERRED_EVENT, openCandidateOnDashboard, playAlertSound } from '../utils/claims';
-import { PUBLIC_PATHS } from './ClaimAlerts';
+import { PUBLIC_PATHS, getUserId, isAdmin, isSignedIn } from '../utils/session';
 
 const POLL_MS = 15000;
 const PREVIEW_COUNT = 4;
@@ -100,9 +100,9 @@ export default function ClaimTransferAlerts() {
   const navigateRef = useRef(navigate);
   useEffect(() => { navigateRef.current = navigate; }, [navigate]);
 
-  const userId = sessionStorage.getItem('userId');
-  const signedInRecruiter = Boolean(sessionStorage.getItem('accessToken'))
-    && sessionStorage.getItem('userRole') !== 'ADMIN'
+  const userId = getUserId();
+  const signedInRecruiter = isSignedIn()
+    && !isAdmin()
     && !PUBLIC_PATHS.some((path) => path.test(location.pathname));
 
   useEffect(() => {

@@ -1750,10 +1750,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .auth import (
+    clear_auth_cookie,
     create_access_token,
     get_current_user,
     hash_password,
+    request_token,
     require_admin,
+    set_auth_cookie,
     verify_password,
 )
 from .config import settings
@@ -1927,6 +1930,7 @@ def register(
 
 @router.post("/auth/login")
 def login(
+    response: Response,
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ):
@@ -1937,6 +1941,8 @@ def login(
     - Validates account active state (`is_active == True`).
     - Validates password hash using constant-time bcrypt verification.
     - Issues JWT access token encoded with user claims (`sub`, `email`, `role`, `exp`).
+    - Sets the token in an HttpOnly cookie, so the login is shared by every browser tab.
+      The token is also returned in the body for Swagger and other API clients.
 
     Returns:
         dict: Access token, token type ('bearer'), and user profile metadata.
@@ -1971,16 +1977,38 @@ def login(
             detail="User account is not active",
         )
 
+    token = create_access_token(user)
+    set_auth_cookie(response, token)
     return {
-        "access_token": create_access_token(user),
+        "access_token": token,
         "token_type": "bearer",
-        "user": {
-            "id": str(user.id),
-            "name": user.name,
-            "email": user.email,
-            "role": user.role,
-        },
+        "user": _user_profile(user),
     }
+
+
+def _user_profile(user: User) -> dict:
+    return {
+        "id": str(user.id),
+        "name": user.name,
+        "email": user.email,
+        "role": user.role,
+    }
+
+
+@router.get("/auth/me")
+def auth_me(user: User = Depends(get_current_user)):
+    """The signed-in user's profile, from the login cookie or Bearer token (401 when signed out).
+
+    The web app calls this when a tab opens, so a new tab picks up the existing login.
+    """
+    return {"user": _user_profile(user)}
+
+
+@router.post("/auth/logout")
+def auth_logout(response: Response):
+    """Sign out: remove the login cookie, which signs out every tab of this browser."""
+    clear_auth_cookie(response)
+    return {"success": True}
 
 
 # @router.get("/auth/me")
@@ -3003,9 +3031,9 @@ async def api_send_outreach_endpoint(
     from jose import jwt, JWTError
 
     user = None
-    auth_header = request.headers.get("Authorization") or request.headers.get("authorization")
-    if auth_header and auth_header.startswith("Bearer "):
-        token = auth_header.split(" ", 1)[1]
+    # Bearer header (external callers) or the web app's login cookie
+    token = request_token(request)
+    if token:
         try:
             payload = jwt.decode(
                 token,

@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { claimAndAnnounce } from '../utils/claims';
 import { formatUpdateTime } from '../utils/recruiterUpdates';
+import { getUserId } from '../utils/session';
 
 // "Claimed By" cell: the recruiter who claimed the candidate, or a Claim button for
 // interested candidates nobody has claimed yet (recruiters only).
 export default function ClaimCell({ jobCandidateId, claim, claimable, canClaim }) {
   const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState('');
-  const myId = sessionStorage.getItem('userId');
+  const myId = getUserId();
 
   if (claim) {
     const mine = claim.claimed_by_id && claim.claimed_by_id === myId;

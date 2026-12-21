@@ -16,11 +16,8 @@ export default function AdminDashboard() {
     try {
       setLoading(true);
       setError(null);
-      const response = await fetch(`${API_BASE_URL}/admin/recruiters`, {
-        headers: {
-          'Authorization': `Bearer ${sessionStorage.getItem('accessToken')}`
-        }
-      });
+      // The login cookie is sent automatically (see main.jsx)
+      const response = await fetch(`${API_BASE_URL}/admin/recruiters`);
       if (!response.ok) {
         throw new Error('Failed to fetch recruiters');
       }
@@ -37,9 +34,6 @@ export default function AdminDashboard() {
     try {
       const response = await fetch(`${API_BASE_URL}/admin/recruiters/${userId}/approve`, {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${sessionStorage.getItem('accessToken')}`
-        }
       });
       
       if (response.ok) {
@@ -58,9 +52,6 @@ export default function AdminDashboard() {
     try {
       const response = await fetch(`${API_BASE_URL}/admin/recruiters/${userId}/reject`, {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${sessionStorage.getItem('accessToken')}`
-        }
       });
       
       if (response.ok) {

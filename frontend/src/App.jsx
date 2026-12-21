@@ -17,11 +17,12 @@ import InterviewResults from './pages/InterviewResults';
 import Users from './pages/Users';
 import ClaimAlerts from './components/ClaimAlerts';
 import ClaimTransferAlerts from './components/ClaimTransferAlerts';
+import { isAdmin } from './utils/session';
 
 // Only admins may open these pages; everyone else goes back to the dashboard.
 // The backend also refuses these pages' data to non-admins.
 function AdminRoute({ children }) {
-  return sessionStorage.getItem('userRole') === 'ADMIN' ? children : <Navigate to="/dashboard" replace />;
+  return isAdmin() ? children : <Navigate to="/dashboard" replace />;
 }
 
 function App() {

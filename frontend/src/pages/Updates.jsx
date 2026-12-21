@@ -3,6 +3,7 @@ import Header from '../components/Header';
 import CandidateSearch from '../components/CandidateSearch';
 import RecruiterUpdateCell, { PreviousUpdates, RecruiterUpdateText } from '../components/RecruiterUpdateCell';
 import { getUserDashboard } from '../utils/api';
+import { getUserId, getUserRole } from '../utils/session';
 import ClaimCell from '../components/ClaimCell';
 import { CLAIMED_EVENT, claimedBySomeoneElse } from '../utils/claims';
 import { formatUpdateTime, withSavedUpdate } from '../utils/recruiterUpdates';
@@ -27,7 +28,7 @@ const FILTERS = [
 
 // Recruiters give task updates per candidate here; admins see everyone's updates read-only.
 export default function Updates() {
-  const isAdmin = sessionStorage.getItem('userRole') === 'ADMIN';
+  const isAdmin = getUserRole() === 'ADMIN';
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -60,7 +61,7 @@ export default function Updates() {
   };
 
   // Recruiters only see their own claimed candidates and unclaimed ones
-  const myUserId = sessionStorage.getItem('userId');
+  const myUserId = getUserId();
   const myRows = isAdmin ? rows : rows.filter((row) => !claimedBySomeoneElse(row, myUserId));
   const updatedCount = myRows.filter((row) => row.recruiter_update).length;
   const query = search.trim().toLowerCase();

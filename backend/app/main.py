@@ -7,7 +7,7 @@ from sqlalchemy import inspect, text
 
 from .api import router
 from .auth import ensure_admin_user
-from .config import settings
+from .config import CORS_ORIGIN_REGEX, TRUSTED_ORIGINS
 from .database import engine, ensure_ist_datetime_columns
 from .models import Base
 from .scheduler import check_interview_reminders, check_schedule_reminders
@@ -96,27 +96,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-cors_origins = [
-    "http://localhost:5173",
-    "http://localhost:5174",
-    "http://localhost:3000",
-    "http://127.0.0.1:5173",
-    "https://nm-hire-x.vercel.app",
-    "https://nm-hire-x-omega.vercel.app",
-    "https://nm-hire-xv-2new.vercel.app",
-    "https://nmhirexv3.vestaging.in",
-    "https://nm-hire-xv-3-c4m5.vercel.app",
-]
-
-if settings.FRONTEND_URL:
-    frontend_url = settings.FRONTEND_URL.rstrip("/")
-    if frontend_url not in cors_origins:
-        cors_origins.append(frontend_url)
-
+# Origins are listed in config.py (also used to decide who may use the login cookie)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=cors_origins,
-    allow_origin_regex=r"https://.*\.ngrok(-free)?\.app|https://.*\.vercel\.app",
+    allow_origins=TRUSTED_ORIGINS,
+    allow_origin_regex=CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

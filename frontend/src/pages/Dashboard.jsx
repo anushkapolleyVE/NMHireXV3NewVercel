@@ -6,6 +6,7 @@ import RecruiterUpdateCell, { RecruiterUpdateText } from '../components/Recruite
 import { formatUpdateTime, withSavedUpdate } from '../utils/recruiterUpdates';
 import { downloadCsv } from '../utils/csv';
 import { getUserDashboard } from '../utils/api';
+import { getUserId, getUserRole } from '../utils/session';
 import ClaimCell from '../components/ClaimCell';
 import { DownloadCvButton } from '../components/ScreeningInfo';
 import ClaimTransferModal from '../components/ClaimTransferModal';
@@ -14,7 +15,7 @@ import { CLAIMED_EVENT, CLAIMS_TRANSFERRED_EVENT, claimedBySomeoneElse } from '.
 const REFRESH_INTERVAL_MS = 30000;
 // Candidates per table page
 const PAGE_SIZE = 25;
-const isAdmin = () => sessionStorage.getItem('userRole') === 'ADMIN';
+const isAdmin = () => getUserRole() === 'ADMIN';
 
 // YYYY-MM-DD in the user's own time zone
 const localDay = (d = new Date()) => {
@@ -156,7 +157,7 @@ export default function Dashboard() {
   );
   // Recruiters see their own claimed candidates first, then the ones waiting to be claimed, then the
   // other unclaimed ones. Candidates claimed by another recruiter are hidden from them.
-  const myUserId = sessionStorage.getItem('userId');
+  const myUserId = getUserId();
   const claimGroup = (c) => {
     if (adminView) return 2;
     if (c.claim) return 0;
