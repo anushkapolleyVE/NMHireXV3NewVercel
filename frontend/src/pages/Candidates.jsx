@@ -37,7 +37,7 @@ export default function Candidates() {
           const dateStr = scheduled ? `${scheduled.date} ${scheduled.time}` : '';
           return {
             ...c,
-            searchStr: `${c.requisition_id || ''} ${c.name} ${c.job || ''} ${c.skills || ''} ${dateStr}`.toLowerCase()
+            searchStr: `${c.requisition_id || ''} ${c.name} ${c.email || ''} ${c.phone || ''} ${c.job || ''} ${c.skills || ''} ${dateStr}`.toLowerCase()
           };
         });
         setCandidates(enrichedData);
@@ -151,6 +151,7 @@ export default function Candidates() {
                           <td className="py-5 pr-4">
                             <p className="font-bold text-white text-base">{c.name}</p>
                             {c.email && <p className="text-xs text-slate-400 mt-1">{c.email}</p>}
+                            {c.phone && <p className="text-xs text-slate-500 mt-0.5">{/^91\d{10}$/.test(c.phone) ? `+91 ${c.phone.slice(2)}` : c.phone}</p>}
                           </td>
 
                           <td className="py-5">

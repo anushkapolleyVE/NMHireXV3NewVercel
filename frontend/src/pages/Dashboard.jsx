@@ -1082,6 +1082,7 @@ export default function Dashboard() {
                       <td className="py-4 pr-4 max-w-[200px]">
                         <p className="font-semibold text-white break-words group-hover:text-brand transition-colors">{cand.name}</p>
                         <p className="mt-0.5 text-xs text-slate-500">{formatPhone(cand.phone)}</p>
+                        {cand.email && <p className="mt-0.5 text-xs text-slate-500 break-all">{cand.email}</p>}
                       </td>
                       <td className="py-4 pr-4 max-w-[190px] text-slate-200 break-words">
                         {cand.role}

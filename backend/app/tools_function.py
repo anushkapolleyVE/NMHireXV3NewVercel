@@ -805,6 +805,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
             "role": cand.current_role or job.title or "Position",
             "requisition_id": requisition_id,
             "phone": cand.phone or "",
+            "email": cand.email or "",
             "status": display_status,
             "delivery_status": delivery_status,
             "outreach_attempts": attempts,
