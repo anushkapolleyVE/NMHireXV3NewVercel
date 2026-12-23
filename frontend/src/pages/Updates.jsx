@@ -63,11 +63,15 @@ export default function Updates() {
   // Recruiters only see their own claimed candidates and unclaimed ones
   const myUserId = getUserId();
   const myRows = isAdmin ? rows : rows.filter((row) => !claimedBySomeoneElse(row, myUserId));
-  const updatedCount = myRows.filter((row) => row.recruiter_update).length;
+  // Claimed (by this recruiter; for admins, by anyone) and given an update / not yet
+  const isUpdated = (row) => row.claim && row.recruiter_update;
+  const isPending = (row) => row.claim && !row.recruiter_update;
+  const updatedCount = myRows.filter(isUpdated).length;
+  const pendingCount = myRows.filter(isPending).length;
   const query = search.trim().toLowerCase();
   const visibleRows = myRows.filter((row) => {
-    if (filter === 'pending' && row.recruiter_update) return false;
-    if (filter === 'updated' && !row.recruiter_update) return false;
+    if (filter === 'pending' && !isPending(row)) return false;
+    if (filter === 'updated' && !isUpdated(row)) return false;
     if (!query) return true;
     const u = row.recruiter_update;
     return [row.name, row.requisition_id, row.role, row.phone, row.claim?.claimed_by, u?.status, u?.note, u?.updated_by]
@@ -100,7 +104,7 @@ export default function Updates() {
             </div>
             <div className="glass-dark rounded-2xl px-6 py-4 min-w-[160px]">
               <p className="text-xs font-bold uppercase tracking-wider text-amber-400">No update yet</p>
-              <p className="mt-1 font-display text-3xl font-bold text-white">{myRows.length - updatedCount}</p>
+              <p className="mt-1 font-display text-3xl font-bold text-white">{pendingCount}</p>
             </div>
             <div className="flex gap-1.5 rounded-xl bg-slate-800/60 p-1 ring-1 ring-slate-700">
               {FILTERS.map((f) => (
