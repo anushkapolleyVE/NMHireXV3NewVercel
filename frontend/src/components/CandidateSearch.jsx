@@ -80,7 +80,7 @@ export default function CandidateSearch({
         <ul role="listbox" className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 py-1 shadow-xl">
           {matches.map((item, index) => (
             <li
-              key={`${item.value}-${item.label}`}
+              key={`${item.value}-${item.label}-${index}`}
               role="option"
               aria-selected={index === active}
               // mousedown runs before the input loses focus, so the pick is not lost

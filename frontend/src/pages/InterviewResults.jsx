@@ -185,7 +185,18 @@ export default function InterviewResults() {
       label: `Req ${id}`,
       hint: `${count} result${count === 1 ? '' : 's'}${title ? ` · ${title}` : ''}`,
     }));
-    const names = results.map((r) => ({ value: r.candidate_name, label: r.candidate_name, hint: `Req ${r.requisition_id || '—'}` }));
+    // One suggestion per name: a candidate can take several rounds (or share a name with another)
+    const reqsByName = new Map();
+    results.forEach((r) => {
+      const reqIds = reqsByName.get(r.candidate_name) || new Set();
+      reqIds.add(r.requisition_id || '—');
+      reqsByName.set(r.candidate_name, reqIds);
+    });
+    const names = [...reqsByName.entries()].map(([name, reqIds]) => ({
+      value: name,
+      label: name,
+      hint: `Req ${[...reqIds].join(', ')}`,
+    }));
     return [...reqs, ...names];
   }, [results]);
 
