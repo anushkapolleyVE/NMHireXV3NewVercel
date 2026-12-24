@@ -277,6 +277,10 @@ class JobCandidate(Base):
         Text, nullable=True,
         doc="Screening comments from the outreach payload (plain text or HTML)."
     )
+    job_role: Mapped[str | None] = mapped_column(
+        String(255), nullable=True,
+        doc="Job role from the latest send-array payload for this application (not the candidate's own role)."
+    )
     is_shortlisted: Mapped[bool] = mapped_column(
         Boolean, default=False,
         doc="Whether the candidate is shortlisted for outreach."

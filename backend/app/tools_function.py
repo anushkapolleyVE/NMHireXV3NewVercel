@@ -941,7 +941,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
             "job_candidate_id": str(jc.id),
             "job_id": str(job.id),
             "name": cand.name or "Unnamed",
-            "role": cand.current_role or job.title or "Position",
+            "role": jc.job_role or cand.current_role or job.title or "Position",
             "requisition_id": requisition_id,
             "phone": cand.phone or "",
             "email": cand.email or "",
@@ -2853,6 +2853,11 @@ def _apply_screening_fields(job_candidate: JobCandidate, item: dict) -> None:
     if comments:
         job_candidate.screening_comments = comments
 
+    # The role this send-array request is for; outreach and the dashboard use it
+    job_role = str(item.get("job_role") or item.get("role") or "").strip()
+    if job_role:
+        job_candidate.job_role = job_role[:255]
+
     score = item.get("score")
     if score is not None and str(score).strip() != "":
         try:
@@ -3388,7 +3393,7 @@ def get_outreach_queue(db: Session, queue_status: str) -> list[dict]:
             "phone": candidate.phone or "",
             "email": candidate.email or "",
             "company": candidate.current_company or "",
-            "role": candidate.current_role or (job.title if job else "No Need To Call"),
+            "role": jc.job_role or candidate.current_role or (job.title if job else "No Need To Call"),
             "experience": float(candidate.total_experience_years) if candidate.total_experience_years is not None else None,
             "requisition_id": _row_requisition_id(jc, job, candidate),
             "status": jc.recruitment_status,
@@ -3490,7 +3495,7 @@ def send_queued_outreach(
             db.flush()
 
         name = candidate.name or "Candidate"
-        role = candidate.current_role or (job.title if job else "the position")
+        role = jc.job_role or candidate.current_role or (job.title if job else "the position")
         company = default_company or "Virtual Employee Pvt Ltd"
 
         attempt_id = uuid4()

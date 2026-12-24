@@ -38,6 +38,7 @@ def ensure_schema_additions() -> None:
         ("job_candidates", "screening_status", "VARCHAR(50)"),
         ("job_candidates", "cv_link", "TEXT"),
         ("job_candidates", "screening_comments", "TEXT"),
+        ("job_candidates", "job_role", "VARCHAR(255)"),
         ("job_candidates", "cta_status", "VARCHAR(20)"),
         ("job_candidates", "cta_http_status", "INTEGER"),
         ("job_candidates", "cta_error", "TEXT"),
