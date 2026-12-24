@@ -259,7 +259,7 @@ Five active tables (defined in `backend/app/models.py`):
 | `id` | UUID PK | |
 | `name` | String(255) | |
 | `email` | String(255) | |
-| `phone` | String(50) indexed | Stored with country code, e.g. `917439717970` |
+| `phone` | String(50) indexed | Stored with country code, e.g. `919999999999` |
 | `current_company` | String(255) | |
 | `current_role` | String(255) | |
 | `total_experience_years` | Numeric(5,2) | |
@@ -275,6 +275,10 @@ Five active tables (defined in `backend/app/models.py`):
 | `interview_scheduled_at` | DateTime | |
 | `interview_link` | Text | Usually `registrationUrl` from Gateway |
 | `registration_url` | Text | Copy of Gateway `registrationUrl` |
+| `cta_status` | String | Latest interview-link (CTA) WhatsApp send: `SENT` / `FAILED` (`SENDING` during a retry) |
+| `cta_http_status`, `cta_error`, `cta_attempted_at` | Integer, Text, DateTime | HTTP status, failure reason and time (IST) of that send |
+| `add_candidate_status` | String | Latest Gateway add-candidate call: `SUCCESS` / `NO_LINK` / `FAILED` |
+| `add_candidate_http_status`, `add_candidate_error`, `add_candidate_attempted_at` | Integer, Text, DateTime | HTTP status, failure reason and time (IST) of that call |
 | `request_id` | String(255) | `job_candidates.id` as string |
 | `requisition_id` | String(255) | External numeric ID (sent as int to Gateway) |
 | `reschedule_token` | String(36) unique | One-time reschedule UUID |
@@ -335,6 +339,7 @@ All authenticated endpoints require `Authorization: Bearer <JWT>` header.
 | GET | `/user/candidates` | JWT | All candidates for recruiter |
 | POST | `/user/jobs/{job_id}/candidates/{candidate_id}/status` | JWT | Update single candidate status |
 | POST | `/user/jobs/{job_id}/candidates/bulk-status` | JWT | Bulk status update |
+| POST | `/user/job-candidates/{job_candidate_id}/retry-cta` | JWT | Send the interview link again after the CTA message failed |
 
 ### Admin
 | Method | Path | Auth | Description |
@@ -355,17 +360,17 @@ All authenticated endpoints require `Authorization: Bearer <JWT>` header.
 {
   "candidates": [
     {
-      "name": "Rahul Sharma",
-      "role": "Software Engineer",
-      "no": "917439717970",
+      "name": "Test Candidate",
+      "role": "No Need To Call",
+      "no": "919999999999",
       "email": "rahul@gmail.com",
-      "company": "Acme Corp",
+      "company": "MCKVIE",
       "experience": "5",
       "automate": "yes"
     }
   ],
   "job_id": "<UUID optional>",
-  "company_name": "Acme Corp",
+  "company_name": "MCKVIE",
   "automate": "yes"
 }
 ```
@@ -421,7 +426,7 @@ The table input mirrors the `/send-array` schema exactly:
 |---|---|---|
 | Name | `name` | |
 | Role | `role` | |
-| Phone | `no` | With country code, e.g. `917439717970` |
+| Phone | `no` | With country code, e.g. `919999999999` |
 | Email | `email` | |
 | Company | `company` | |
 | Experience | `experience` | String (e.g. "5") |
@@ -535,7 +540,7 @@ Set env var `VITE_API_BASE_URL=https://nmhirex.onrender.com` in the deployment c
 > The fixed interview link / registration URL is always `https://interview.teckvalley.com/` as a fallback. The Gateway returns the real `registrationUrl` dynamically. The old domain `nminterview.com` is dead — do not use it.
 
 > [!NOTE]
-> Phone numbers must include country code (e.g. `917439717970` for India). The backend normalizes to last 10 digits for deduplication but stores the full number.
+> Phone numbers must include country code (e.g. `919999999999` for India). The backend normalizes to last 10 digits for deduplication but stores the full number.
 
 > [!NOTE]
 > `git push` and `npm install` require `BypassSandbox: true` on Windows due to filesystem permission restrictions in the development sandbox.

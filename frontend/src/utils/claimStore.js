@@ -40,7 +40,7 @@ export const removeCandidate = (id) => {
   });
 };
 
-// A short message in the corner, e.g. "You claimed Rahul Sharma."
+// A short message in the corner, e.g. "You claimed Test Candidate."
 let noticeTimer = null;
 export const showNotice = (tone, text) => {
   clearTimeout(noticeTimer);

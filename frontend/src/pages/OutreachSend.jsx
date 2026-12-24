@@ -4,14 +4,14 @@ import Header from '../components/Header';
 import { getUserJobs, sendNaukriOutreach } from '../utils/api';
 
 const STATUS_META = {
-  SENT:                      { label: 'Sent',                 color: 'text-emerald-400', bg: 'bg-emerald-500/10 ring-emerald-500/30' },
-  QUEUED_MANUAL:             { label: 'Queued (Manual)',     color: 'text-brand',       bg: 'bg-brand/10 ring-brand/30' },
-  PENDING_OUTREACH:          { label: 'Pending Outreach',    color: 'text-brand',       bg: 'bg-brand/10 ring-brand/30' },
-  SKIPPED_ALREADY_CONTACTED: { label: 'Already contacted',   color: 'text-yellow-400',  bg: 'bg-yellow-500/10 ring-yellow-500/30' },
-  SKIPPED_INVALID_PHONE:     { label: 'Invalid phone',        color: 'text-orange-400',  bg: 'bg-orange-500/10 ring-orange-500/30' },
-  SKIPPED_MISSING_FIELDS:    { label: 'Missing fields',       color: 'text-red-400',     bg: 'bg-red-500/10 ring-red-500/30' },
-  FAILED_SEND:               { label: 'Send failed',          color: 'text-red-400',     bg: 'bg-red-500/10 ring-red-500/30' },
-  FAILED_TEST_MODE_NO_NUMBER:{ label: 'No test number',       color: 'text-red-400',     bg: 'bg-red-500/10 ring-red-500/30' },
+  SENT: { label: 'Sent', color: 'text-emerald-400', bg: 'bg-emerald-500/10 ring-emerald-500/30' },
+  QUEUED_MANUAL: { label: 'Queued (Manual)', color: 'text-brand', bg: 'bg-brand/10 ring-brand/30' },
+  PENDING_OUTREACH: { label: 'Pending Outreach', color: 'text-brand', bg: 'bg-brand/10 ring-brand/30' },
+  SKIPPED_ALREADY_CONTACTED: { label: 'Already contacted', color: 'text-yellow-400', bg: 'bg-yellow-500/10 ring-yellow-500/30' },
+  SKIPPED_INVALID_PHONE: { label: 'Invalid phone', color: 'text-orange-400', bg: 'bg-orange-500/10 ring-orange-500/30' },
+  SKIPPED_MISSING_FIELDS: { label: 'Missing fields', color: 'text-red-400', bg: 'bg-red-500/10 ring-red-500/30' },
+  FAILED_SEND: { label: 'Send failed', color: 'text-red-400', bg: 'bg-red-500/10 ring-red-500/30' },
+  FAILED_TEST_MODE_NO_NUMBER: { label: 'No test number', color: 'text-red-400', bg: 'bg-red-500/10 ring-red-500/30' },
 };
 
 // Exact schema reflecting /api/outreach/send-array
@@ -28,11 +28,11 @@ const EMPTY_ROW = {
 
 const DEFAULT_ROWS = [
   {
-    user_name: 'Rahul Sharma',
-    email: 'rahul@example.com',
-    phone_no: '917439717970',
-    current_company: 'Acme Corp',
-    job_role: 'Software Engineer',
+    user_name: 'Test Candidate',
+    email: 'test@example.com',
+    phone_no: '919999999999',
+    current_company: 'MCKVIE',
+    job_role: 'No Need To Call',
     experience: 5,
     requisition_id: '506',
     automate: 'yes',
@@ -59,7 +59,7 @@ export default function OutreachSend() {
         setJobs(list);
         if (list.length > 0) setSelectedJobId(list[0].id);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const updateRow = (index, field, value) => {
@@ -300,7 +300,7 @@ export default function OutreachSend() {
               type="text"
               value={companyName}
               onChange={e => setCompanyName(e.target.value)}
-              placeholder="e.g. Acme Corp"
+              placeholder="e.g. MCKVIE"
               className="w-full rounded-xl bg-slate-900 border border-slate-700 text-white px-4 py-2.5 text-sm placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-brand/50"
             />
           </div>
@@ -313,32 +313,28 @@ export default function OutreachSend() {
               <button
                 type="button"
                 onClick={() => handleGlobalAutomateChange('yes')}
-                className={`flex-1 rounded-xl py-2.5 px-3 text-xs font-bold transition-all flex items-center justify-center gap-2 ${
-                  automate === 'yes'
-                    ? 'bg-brand/20 text-brand ring-1 ring-brand/40 shadow-sm'
-                    : 'bg-slate-900 border border-slate-700 text-slate-400 hover:text-slate-200'
-                }`}
+                className={`flex-1 rounded-xl py-2.5 px-3 text-xs font-bold transition-all flex items-center justify-center gap-2 ${automate === 'yes'
+                  ? 'bg-brand/20 text-brand ring-1 ring-brand/40 shadow-sm'
+                  : 'bg-slate-900 border border-slate-700 text-slate-400 hover:text-slate-200'
+                  }`}
               >
                 <span
-                  className={`size-2 rounded-full ${
-                    automate === 'yes' ? 'bg-brand shadow-[0_0_8px_rgba(59,130,246,0.8)]' : 'bg-slate-600'
-                  }`}
+                  className={`size-2 rounded-full ${automate === 'yes' ? 'bg-brand shadow-[0_0_8px_rgba(59,130,246,0.8)]' : 'bg-slate-600'
+                    }`}
                 />
                 yes (Auto-send)
               </button>
               <button
                 type="button"
                 onClick={() => handleGlobalAutomateChange('no')}
-                className={`flex-1 rounded-xl py-2.5 px-3 text-xs font-bold transition-all flex items-center justify-center gap-2 ${
-                  automate === 'no'
-                    ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40 shadow-sm'
-                    : 'bg-slate-900 border border-slate-700 text-slate-400 hover:text-slate-200'
-                }`}
+                className={`flex-1 rounded-xl py-2.5 px-3 text-xs font-bold transition-all flex items-center justify-center gap-2 ${automate === 'no'
+                  ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40 shadow-sm'
+                  : 'bg-slate-900 border border-slate-700 text-slate-400 hover:text-slate-200'
+                  }`}
               >
                 <span
-                  className={`size-2 rounded-full ${
-                    automate === 'no' ? 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.8)]' : 'bg-slate-600'
-                  }`}
+                  className={`size-2 rounded-full ${automate === 'no' ? 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.8)]' : 'bg-slate-600'
+                    }`}
                 />
                 no (Manual queue)
               </button>
@@ -368,17 +364,15 @@ export default function OutreachSend() {
                   setJsonMode(false);
                   setJsonError('');
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                  !jsonMode ? 'bg-brand/20 text-brand ring-1 ring-brand/30' : 'text-slate-500 hover:text-slate-300'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${!jsonMode ? 'bg-brand/20 text-brand ring-1 ring-brand/30' : 'text-slate-500 hover:text-slate-300'
+                  }`}
               >
                 Table View
               </button>
               <button
                 onClick={switchToJsonMode}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                  jsonMode ? 'bg-brand/20 text-brand ring-1 ring-brand/30' : 'text-slate-500 hover:text-slate-300'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${jsonMode ? 'bg-brand/20 text-brand ring-1 ring-brand/30' : 'text-slate-500 hover:text-slate-300'
+                  }`}
               >
                 Paste JSON
               </button>
@@ -413,7 +407,7 @@ export default function OutreachSend() {
                           type="text"
                           value={row.user_name}
                           onChange={e => updateRow(idx, 'user_name', e.target.value)}
-                          placeholder="Rahul Sharma"
+                          placeholder="Test Candidate"
                           className="w-full bg-transparent text-white placeholder:text-slate-700 focus:outline-none border-0 text-sm"
                         />
                       </td>
@@ -424,7 +418,7 @@ export default function OutreachSend() {
                           type="email"
                           value={row.email || ''}
                           onChange={e => updateRow(idx, 'email', e.target.value)}
-                          placeholder="rahul@example.com"
+                          placeholder="test@example.com"
                           className="w-full bg-transparent text-white placeholder:text-slate-700 focus:outline-none border-0 text-sm"
                         />
                       </td>
@@ -435,7 +429,7 @@ export default function OutreachSend() {
                           type="tel"
                           value={row.phone_no}
                           onChange={e => updateRow(idx, 'phone_no', e.target.value)}
-                          placeholder="917439717970"
+                          placeholder="919999999999"
                           className="w-full bg-transparent text-white placeholder:text-slate-700 focus:outline-none border-0 font-mono text-sm"
                         />
                       </td>
@@ -446,7 +440,7 @@ export default function OutreachSend() {
                           type="text"
                           value={row.current_company || ''}
                           onChange={e => updateRow(idx, 'current_company', e.target.value)}
-                          placeholder="Acme Corp"
+                          placeholder="MCKVIE"
                           className="w-full bg-transparent text-white placeholder:text-slate-700 focus:outline-none border-0 text-sm"
                         />
                       </td>
@@ -457,7 +451,7 @@ export default function OutreachSend() {
                           type="text"
                           value={row.job_role}
                           onChange={e => updateRow(idx, 'job_role', e.target.value)}
-                          placeholder="Software Engineer"
+                          placeholder="No Need To Call"
                           className="w-full bg-transparent text-white placeholder:text-slate-700 focus:outline-none border-0 text-sm"
                         />
                       </td>
@@ -491,11 +485,10 @@ export default function OutreachSend() {
                         <select
                           value={row.automate || automate || 'yes'}
                           onChange={e => updateRow(idx, 'automate', e.target.value)}
-                          className={`rounded-lg px-2 py-1 text-xs font-bold border transition-colors cursor-pointer ${
-                            (row.automate || automate) === 'no'
-                              ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                              : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                          }`}
+                          className={`rounded-lg px-2 py-1 text-xs font-bold border transition-colors cursor-pointer ${(row.automate || automate) === 'no'
+                            ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                            : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                            }`}
                         >
                           <option value="yes" className="bg-slate-900 text-emerald-400">yes</option>
                           <option value="no" className="bg-slate-900 text-amber-300">no</option>
@@ -548,11 +541,11 @@ export default function OutreachSend() {
                 rows={12}
                 placeholder={`[
   {
-    "user_name": "Rahul Sharma",
-    "email": "rahul@example.com",
-    "phone_no": "917439717970",
-    "current_company": "Acme Corp",
-    "job_role": "Software Engineer",
+    "user_name": "Test Candidate",
+    "email": "test@example.com",
+    "phone_no": "919999999999",
+    "current_company": "MCKVIE",
+    "job_role": "No Need To Call",
     "experience": 5,
     "requisition_id": "506",
     "automate": "yes"
@@ -594,11 +587,10 @@ export default function OutreachSend() {
             id="outreach-send-btn"
             onClick={handleSend}
             disabled={sending}
-            className={`rounded-2xl px-8 py-3.5 text-base font-bold text-white shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-3 transition-all ${
-              automate === 'no'
-                ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/30'
-                : 'btn-neon'
-            }`}
+            className={`rounded-2xl px-8 py-3.5 text-base font-bold text-white shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-3 transition-all ${automate === 'no'
+              ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/30'
+              : 'btn-neon'
+              }`}
           >
             {sending ? (
               <>
@@ -655,11 +647,11 @@ export default function OutreachSend() {
 
             <div className={`grid gap-4 mb-6 ${result.queued > 0 ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-2 sm:grid-cols-4'}`}>
               {[
-                { label: 'Total',   value: result.total,   color: 'text-white' },
+                { label: 'Total', value: result.total, color: 'text-white' },
                 ...(result.queued > 0 ? [{ label: 'Queued', value: result.queued, color: 'text-amber-400' }] : []),
-                { label: 'Sent',    value: result.sent,    color: 'text-emerald-400' },
+                { label: 'Sent', value: result.sent, color: 'text-emerald-400' },
                 { label: 'Skipped', value: result.skipped, color: 'text-yellow-400' },
-                { label: 'Failed',  value: result.failed,  color: 'text-red-400' },
+                { label: 'Failed', value: result.failed, color: 'text-red-400' },
               ].map(stat => (
                 <div key={stat.label} className="glass-dark rounded-2xl p-4 border border-slate-800 text-center">
                   <p className={`text-3xl font-bold ${stat.color}`}>{stat.value}</p>

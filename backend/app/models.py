@@ -329,6 +329,39 @@ class JobCandidate(Base):
         DateTime(timezone=False), nullable=True,
         doc="When the latest 'please pick an interview slot' reminder was sent (IST)."
     )
+    # Outcome of the latest call to each external API (a new attempt overwrites the previous one)
+    cta_status: Mapped[str | None] = mapped_column(
+        String(20), nullable=True,
+        doc="Latest interview-link (CTA) WhatsApp send: 'SENT' (accepted by the provider), 'FAILED', or 'SENDING' during a retry."
+    )
+    cta_http_status: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
+        doc="HTTP status returned for that CTA send (e.g. 202, 502); NULL if there was no response."
+    )
+    cta_error: Mapped[str | None] = mapped_column(
+        Text, nullable=True,
+        doc="Why the CTA send failed; NULL when it was sent."
+    )
+    cta_attempted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False), nullable=True,
+        doc="When the CTA send was last attempted (IST)."
+    )
+    add_candidate_status: Mapped[str | None] = mapped_column(
+        String(20), nullable=True,
+        doc="Latest gateway add-candidate call: 'SUCCESS', 'NO_LINK' (accepted, but no registrationUrl) or 'FAILED'."
+    )
+    add_candidate_http_status: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
+        doc="HTTP status returned by add-candidate (e.g. 200, 502); NULL if there was no response."
+    )
+    add_candidate_error: Mapped[str | None] = mapped_column(
+        Text, nullable=True,
+        doc="Why add-candidate failed or returned no link; NULL on success."
+    )
+    add_candidate_attempted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False), nullable=True,
+        doc="When add-candidate was last attempted (IST)."
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), default=ist_now,
         doc="Timestamp when candidate was associated with the job (IST)."

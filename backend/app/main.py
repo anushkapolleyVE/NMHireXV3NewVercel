@@ -38,6 +38,14 @@ def ensure_schema_additions() -> None:
         ("job_candidates", "screening_status", "VARCHAR(50)"),
         ("job_candidates", "cv_link", "TEXT"),
         ("job_candidates", "screening_comments", "TEXT"),
+        ("job_candidates", "cta_status", "VARCHAR(20)"),
+        ("job_candidates", "cta_http_status", "INTEGER"),
+        ("job_candidates", "cta_error", "TEXT"),
+        ("job_candidates", "cta_attempted_at", "TIMESTAMP"),
+        ("job_candidates", "add_candidate_status", "VARCHAR(20)"),
+        ("job_candidates", "add_candidate_http_status", "INTEGER"),
+        ("job_candidates", "add_candidate_error", "TEXT"),
+        ("job_candidates", "add_candidate_attempted_at", "TIMESTAMP"),
     ):
         if column not in columns[table]:
             statements.append(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}")

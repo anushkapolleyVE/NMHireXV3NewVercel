@@ -1784,6 +1784,8 @@ from .tools_function import (
     get_user_jobs,
     handle_whatsapp_webhook,
     has_failed_outreach_template,
+    record_add_candidate_result,
+    retry_cta_message,
     schedule_candidate_interview,
     send_naukri_outreach_array,
     update_candidate_status,
@@ -2408,6 +2410,27 @@ def api_add_recruiter_update(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.post("/user/job-candidates/{job_candidate_id}/retry-cta")
+def api_retry_cta_message(
+    job_candidate_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Send the interview scheduling link (CTA) again to an interested candidate after it failed.
+
+    `sent` in the response says whether WhatsApp accepted the message this time.
+    """
+    # Same rule as the dashboard: a recruiter can't act on candidates another recruiter has claimed
+    if str(job_candidate_id) in hidden_from_recruiter(db, user):
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    try:
+        return retry_cta_message(db, job_candidate_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
 @router.get("/user/job-candidates/{job_candidate_id}/cv")
 def api_download_candidate_cv(
     job_candidate_id: UUID,
@@ -2811,6 +2834,7 @@ def api_scheduling_confirm(
     job = db.get(Job, jc.job_id) if jc and jc.job_id else None
 
     if cand:
+        gw_meta: dict = {}
         try:
             cand_name = cand.name or "Candidate"
             cand_phone = cand.phone or ""
@@ -2862,14 +2886,16 @@ def api_scheduling_confirm(
                 "requisition_id": gateway_requisition_id,
                 "job_role": cand_role,
             }
-            gw_res = add_candidate(gw_payload)
+            gw_res = add_candidate(gw_payload, meta=gw_meta)
             meeting_url = gw_res.get("registrationUrl")
             if meeting_url:
                 jc.registration_url = meeting_url
                 db.commit()
+            record_add_candidate_result(db, jc, gw_meta.get("http_status"), response=gw_res)
         except Exception as gw_err:
             import logging
             logging.getLogger("nmhirex").warning("Gateway add_candidate failed during slot confirmation: %s", gw_err)
+            record_add_candidate_result(db, jc, gw_meta.get("http_status"), error=gw_err)
 
     # Send registrationUrl / test URL in place of Teams link (do not send teams)
     interview_link = meeting_url or "https://interview.teckvalley.com/"
@@ -3589,13 +3615,21 @@ def api_post_gateway_add_candidate(
                     cand.requisition_id = db_requisition_id
             db.commit()
 
-        res = add_candidate(candidate_input)
+        gw_meta: dict = {}
+        try:
+            res = add_candidate(candidate_input, meta=gw_meta)
+        except Exception as gw_err:
+            if jc:
+                record_add_candidate_result(db, jc, gw_meta.get("http_status"), error=gw_err)
+            raise
 
         reg_url = res.get("registrationUrl")
         if jc and reg_url:
             jc.interview_link = reg_url
             jc.registration_url = reg_url
             db.commit()
+        if jc:
+            record_add_candidate_result(db, jc, gw_meta.get("http_status"), response=res)
 
         return {
             "success": True,

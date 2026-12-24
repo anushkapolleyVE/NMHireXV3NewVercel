@@ -35,7 +35,7 @@ from .models import (
 WHATSAPP_STAGE_NUMBERS = [
     "919883236730",
     "919064148052",
-    "917439717970",
+    "919999999999",
     "919330609485",
 ]
 
@@ -720,6 +720,126 @@ def get_recent_transfers(db: Session, limit: int = RECENT_TRANSFERS_LIMIT) -> li
     ]
 
 
+def _api_result(
+    status: str | None, http_status: int | None, error: str | None, attempted_at: datetime | None,
+) -> dict | None:
+    """Stored outcome of an external API call for the dashboard; None if no call was recorded."""
+    if not status:
+        return None
+    return {
+        "status": status,
+        "http_status": http_status,
+        "error": error,
+        "attempted_at": attempted_at.strftime("%Y-%m-%dT%H:%M:%S") if attempted_at else None,
+    }
+
+
+# A retry still marked 'SENDING' after this long was interrupted (the send itself times out after 30s)
+CTA_SENDING_TIMEOUT = timedelta(minutes=2)
+
+
+def _cta_result(jc: JobCandidate) -> dict | None:
+    """Outcome of the latest interview-link (CTA) send; an interrupted retry counts as failed."""
+    result = _api_result(jc.cta_status, jc.cta_http_status, jc.cta_error, jc.cta_attempted_at)
+    if (
+        result
+        and jc.cta_status == "SENDING"
+        and (not jc.cta_attempted_at or jc.cta_attempted_at < ist_now() - CTA_SENDING_TIMEOUT)
+    ):
+        result["status"] = "FAILED"
+        result["error"] = "The last retry did not finish"
+    return result
+
+
+def retry_cta_message(db: Session, job_candidate_id: UUID) -> dict:
+    """Send the interview-link (CTA) message again after it failed, and store the new outcome.
+
+    Only the CTA message is sent. Raises LookupError if the record does not exist and ValueError
+    if there is nothing to retry (not interested any more, already sent, or being sent right now).
+    """
+    jc = db.get(JobCandidate, job_candidate_id)
+    if not jc:
+        raise LookupError("Candidate not found")
+    if jc.recruitment_status not in SCHEDULE_REMINDER_STATUSES:
+        raise ValueError("The interview link can only be sent again while the candidate is interested and has not booked")
+    candidate = db.get(Candidate, jc.candidate_id)
+    phone = candidate.phone if candidate else ""
+
+    # ATOMIC CLAIM: if two people retry at the same moment, only one message goes out.
+    # updated_at is kept as is: it decides which job an incoming reply is matched to.
+    started_at = ist_now()
+    claimed = db.execute(
+        update(JobCandidate)
+        .where(
+            JobCandidate.id == job_candidate_id,
+            JobCandidate.recruitment_status.in_(SCHEDULE_REMINDER_STATUSES),
+            or_(
+                JobCandidate.cta_status == "FAILED",
+                (JobCandidate.cta_status == "SENDING")
+                & (JobCandidate.cta_attempted_at < started_at - CTA_SENDING_TIMEOUT),
+            ),
+        )
+        .values(
+            cta_status="SENDING", cta_http_status=None, cta_error=None,
+            cta_attempted_at=started_at, updated_at=JobCandidate.updated_at,
+        )
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    db.commit()
+    if not claimed:
+        raise ValueError("The interview link was already sent, or is being sent right now")
+
+    meta: dict = {}
+    sent = _send_whatsapp_cta_message(raw_phone=phone, job_candidate_id=str(job_candidate_id), meta=meta)
+    print(f"[CTA] Retry for {job_candidate_id}: sent = {sent}")
+
+    # Skipped if a new "interested" reply stored its own CTA outcome meanwhile
+    db.execute(
+        update(JobCandidate)
+        .where(
+            JobCandidate.id == job_candidate_id,
+            JobCandidate.cta_status == "SENDING",
+            JobCandidate.cta_attempted_at == started_at,
+        )
+        .values(
+            cta_status="SENT" if sent else "FAILED",
+            cta_http_status=meta.get("http_status"),
+            cta_error=None if sent else _api_error_text(meta.get("error")),
+            cta_attempted_at=ist_now(),
+            updated_at=JobCandidate.updated_at,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if sent:
+        # Only from INTERESTED: the candidate may have booked or declined while this was sending
+        db.execute(
+            update(JobCandidate)
+            .where(JobCandidate.id == job_candidate_id, JobCandidate.recruitment_status == "INTERESTED")
+            .values(recruitment_status="INTERVIEW_LINK_SENT", updated_at=JobCandidate.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        db.add(CandidateContact(
+            job_candidate_id=job_candidate_id,
+            channel="WHATSAPP",
+            message_type="OUTBOUND",
+            message="Interview scheduling link sent",
+            provider="NMVE",
+            status="SENT",
+            sent_at=ist_now(),
+        ))
+    db.commit()
+    db.expire_all()
+    jc = db.get(JobCandidate, job_candidate_id)
+    if not jc:
+        raise LookupError("Candidate not found")
+    return {
+        "job_candidate_id": str(job_candidate_id),
+        "sent": sent,
+        "status": jc.recruitment_status,
+        "cta_result": _cta_result(jc),
+    }
+
+
 def get_user_dashboard(db: Session, user_id: UUID) -> dict:
     user = db.get(User, user_id)
     if not user:
@@ -836,6 +956,11 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
             "interview_scheduled_at": scheduled_str,
             "interview_link": jc.interview_link,
             "cv_link": jc.cv_link,
+            "cta_result": _cta_result(jc),
+            "gateway_result": _api_result(
+                jc.add_candidate_status, jc.add_candidate_http_status,
+                jc.add_candidate_error, jc.add_candidate_attempted_at,
+            ),
             # Latest update kept separately so filters/exports keep working; history is newest first
             "recruiter_update": (recruiter_update_histories.get(jc.id) or [None])[0],
             "recruiter_update_history": recruiter_update_histories.get(jc.id, []),
@@ -934,9 +1059,57 @@ def _extract_provider_message_id(response_body: str | dict | None) -> str | None
 
     return None
 
+API_ERROR_MAX = 1000
+
+
+def _api_error_text(error: object) -> str | None:
+    """Short, readable error text to store: HTML error pages are reduced to their text."""
+    text = str(error or "").replace("\x00", "")
+    if re.search(r"<html|<!doctype", text, re.IGNORECASE):
+        text = re.sub(r"<[^>]*>", " ", text)
+    return " ".join(text.split())[:API_ERROR_MAX] or None
+
+
+def record_add_candidate_result(
+    db: Session,
+    job_candidate: JobCandidate,
+    http_status: int | None,
+    response: dict | None = None,
+    error: Exception | None = None,
+) -> None:
+    """Store the outcome of a gateway add-candidate call on the candidate-job record.
+
+    Never raises: failing to store the outcome must not stop the interview from being booked.
+    """
+    try:
+        if error is not None:
+            status = "FAILED"
+            detail = _api_error_text(error) or type(error).__name__
+        elif response and response.get("registrationUrl"):
+            status, detail = "SUCCESS", None
+        else:
+            status = "NO_LINK"
+            detail = _api_error_text(f"No registrationUrl in response: {json.dumps(response, default=str)}")
+        job_candidate.add_candidate_status = status
+        job_candidate.add_candidate_http_status = http_status
+        job_candidate.add_candidate_error = detail
+        job_candidate.add_candidate_attempted_at = datetime.now(IST_ZONE).replace(tzinfo=None)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        print(f"[Gateway] Could not store add-candidate result: {exc}")
+
+
 def _send_whatsapp_payload(
     payload: dict,
+    meta: dict | None = None,
 ) -> tuple[bool, dict | None, str | None]:
+    """Send a payload to the WhatsApp API.
+
+    If `meta` is given it receives `http_status` (unset when there was no response) and,
+    on failure, `error`.
+    """
+    meta = {} if meta is None else meta
     base_url = getattr(
         settings,
         "WHATSAPP_BASE_URL",
@@ -956,6 +1129,7 @@ def _send_whatsapp_payload(
         print(
             "WHATSAPP_MESSAGE_API_KEY (or WHATSAPP_API_KEY) is not configured for sending messages."
         )
+        meta["error"] = "WhatsApp API key is not configured"
         return False, None, None
 
     # --------------------------------------------------
@@ -977,6 +1151,7 @@ def _send_whatsapp_payload(
                 "WHATSAPP_TEST_NUMBER is missing. "
                 "BLOCKING WhatsApp send."
             )
+            meta["error"] = "Test mode is on but WHATSAPP_TEST_NUMBER is missing"
             return False, None, None
 
         test_phone = _clean_whatsapp_phone(
@@ -988,6 +1163,7 @@ def _send_whatsapp_payload(
                 "WHATSAPP_TEST_NUMBER is invalid. "
                 "BLOCKING WhatsApp send."
             )
+            meta["error"] = "Test mode is on but WHATSAPP_TEST_NUMBER is invalid"
             return False, None, None
 
         original_to = payload.get("to")
@@ -1017,6 +1193,7 @@ def _send_whatsapp_payload(
             request,
             timeout=30,
         ) as response:
+            meta["http_status"] = response.status
             body = response.read().decode(
                 "utf-8",
                 errors="replace",
@@ -1062,6 +1239,8 @@ def _send_whatsapp_payload(
             f"Error Details: "
             f"{error_body}"
         )
+        meta["http_status"] = http_err.code
+        meta["error"] = error_body or str(http_err)
         return False, None, None
     except Exception as error:
 
@@ -1069,6 +1248,7 @@ def _send_whatsapp_payload(
             f"WhatsApp API Error: "
             f"{error}"
         )
+        meta["error"] = str(error) or type(error).__name__
 
         return False, None, None
 
@@ -1239,7 +1419,9 @@ def _send_whatsapp_to_candidate(
 def _send_whatsapp_text_message(
     raw_phone: str,
     text_message: str,
+    meta: dict | None = None,
 ):
+    meta = {} if meta is None else meta
     try:
 
         clean_phone = _clean_whatsapp_phone(
@@ -1250,6 +1432,7 @@ def _send_whatsapp_text_message(
             print(
                 "No valid phone number supplied."
             )
+            meta["error"] = "No valid phone number"
             return False
 
         payload = {
@@ -1262,7 +1445,8 @@ def _send_whatsapp_text_message(
         }
 
         success, _, _ = _send_whatsapp_payload(
-            payload
+            payload,
+            meta=meta,
         )
 
         if success:
@@ -1279,6 +1463,7 @@ def _send_whatsapp_text_message(
             f"Error sending WhatsApp text: "
             f"{error}"
         )
+        meta["error"] = str(error) or type(error).__name__
 
         return False
 
@@ -1286,6 +1471,7 @@ def _send_whatsapp_text_message(
 def _send_whatsapp_cta_message(
     raw_phone: str,
     job_candidate_id: str,
+    meta: dict | None = None,
 ):
     clean_phone = _clean_whatsapp_phone(
         raw_phone
@@ -1295,6 +1481,8 @@ def _send_whatsapp_cta_message(
         print(
             "No valid phone number supplied."
         )
+        if meta is not None:
+            meta["error"] = "No valid phone number"
         return False
 
     frontend_url = getattr(
@@ -1318,6 +1506,7 @@ def _send_whatsapp_cta_message(
     return _send_whatsapp_text_message(
         clean_phone,
         text_message,
+        meta=meta,
     )
 
 
@@ -1833,12 +2022,18 @@ def handle_whatsapp_webhook(
         job_candidate.last_schedule_reminder_at = None
         db.commit()
 
+        cta_meta: dict = {}
         sent = _send_whatsapp_cta_message(
             raw_phone=target_phone,
             job_candidate_id=str(job_candidate.id),
+            meta=cta_meta,
         )
         print(f"WEBHOOK: CTA send result = {sent}")
 
+        job_candidate.cta_status = "SENT" if sent else "FAILED"
+        job_candidate.cta_http_status = cta_meta.get("http_status")
+        job_candidate.cta_error = None if sent else _api_error_text(cta_meta.get("error"))
+        job_candidate.cta_attempted_at = datetime.now(IST_ZONE).replace(tzinfo=None)
         if sent:
             job_candidate.recruitment_status = "INTERVIEW_LINK_SENT"
             db.add(
@@ -1852,7 +2047,7 @@ def handle_whatsapp_webhook(
                     sent_at=datetime.now(ZoneInfo("Asia/Kolkata")).replace(tzinfo=None),
                 )
             )
-            db.commit()
+        db.commit()
 
     elif intent == "NOT_INTERESTED":
         job_candidate.recruitment_status = "NOT_INTERESTED"
@@ -3193,7 +3388,7 @@ def get_outreach_queue(db: Session, queue_status: str) -> list[dict]:
             "phone": candidate.phone or "",
             "email": candidate.email or "",
             "company": candidate.current_company or "",
-            "role": candidate.current_role or (job.title if job else "Software Engineer"),
+            "role": candidate.current_role or (job.title if job else "No Need To Call"),
             "experience": float(candidate.total_experience_years) if candidate.total_experience_years is not None else None,
             "requisition_id": _row_requisition_id(jc, job, candidate),
             "status": jc.recruitment_status,

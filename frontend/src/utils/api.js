@@ -617,6 +617,18 @@ export const saveRecruiterUpdate = async (jobCandidateId, { status = '', note = 
   return response.json();
 };
 
+// Send the interview scheduling link again after it failed; `sent` in the result says if it worked
+export const retryCtaMessage = async (jobCandidateId) => {
+  const response = await fetch(`${API_BASE_URL}/user/job-candidates/${encodeURIComponent(jobCandidateId)}/retry-cta`, {
+    method: 'POST',
+    headers: getHeaders(),
+  });
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response, 'Failed to send the interview link.'));
+  }
+  return response.json();
+};
+
 // Interview and test results for candidates who took them between two dates (YYYY-MM-DD)
 export const getInterviewResults = async (startDate, endDate) => {
   const params = new URLSearchParams({ start_date: startDate, end_date: endDate });

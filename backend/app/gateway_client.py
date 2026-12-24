@@ -288,6 +288,7 @@ class WhatsAppGatewayClient:
         endpoint: str,
         payload: dict[str, Any] | None = None,
         is_write: bool = False,
+        meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Execute an authenticated HTTP POST request to the WhatsApp Gateway.
 
@@ -303,6 +304,8 @@ class WhatsAppGatewayClient:
             payload (dict[str, Any] | None): JSON serializable dictionary for request body.
             is_write (bool): If True, indicates state mutation (e.g. add-candidate) and prevents
                              auto-retrying 5xx errors to prevent duplicate candidate records.
+            meta (dict[str, Any] | None): If given, `http_status` is set to the status the gateway
+                             really returned. It stays unset when there was no response.
 
         Returns:
             dict[str, Any]: Parsed JSON response dictionary from the gateway.
@@ -357,6 +360,8 @@ class WhatsAppGatewayClient:
 
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    if meta is not None:
+                        meta["http_status"] = response.status
                     raw_res = response.read().decode("utf-8", errors="replace")
                     headers_map = dict(response.headers)
                     request_id = (
@@ -383,6 +388,8 @@ class WhatsAppGatewayClient:
                     return parsed
 
             except urllib.error.HTTPError as err:
+                if meta is not None:
+                    meta["http_status"] = err.code
                 headers_map = dict(err.headers)
                 req_id_header = (
                     headers_map.get("x-request-id")

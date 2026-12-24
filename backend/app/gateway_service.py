@@ -373,6 +373,7 @@ def fetch_joined_interview_data(
 def add_candidate(
     candidate_input: dict[str, Any],
     client: WhatsAppGatewayClient | None = None,
+    meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create a candidate record and schedule their interview via the WhatsApp Gateway.
 
@@ -406,6 +407,7 @@ def add_candidate(
             - interview_time (str): 'HH:mm' in 24-hour time.
             Optional keys: `experience`, `job_role`, `request_id`, `requisition_id`, `resume_url`, etc.
         client (WhatsAppGatewayClient | None): Optional custom client instance.
+        meta (dict[str, Any] | None): If given, receives `http_status` (see `WhatsAppGatewayClient.post`).
 
     Returns:
         dict[str, Any]: Gateway API response dictionary containing `registrationUrl`.
@@ -549,6 +551,7 @@ def add_candidate(
         "/api/integrations/whatsapp/raw/add-candidate",
         payload=payload,
         is_write=True,
+        meta=meta,
     )
 
     # Capture and standardize registrationUrl / testUrl from various possible response shapes

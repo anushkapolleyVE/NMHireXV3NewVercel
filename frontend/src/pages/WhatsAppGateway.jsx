@@ -130,31 +130,28 @@ export default function WhatsAppGateway() {
           <div className="flex bg-slate-900 p-1.5 rounded-xl border border-slate-800">
             <button
               onClick={() => setActiveTab("add-candidate")}
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${
-                activeTab === "add-candidate"
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === "add-candidate"
                   ? "bg-brand text-white shadow-md shadow-brand/30"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               Add Candidate
             </button>
             <button
               onClick={() => setActiveTab("schedules")}
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${
-                activeTab === "schedules"
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === "schedules"
                   ? "bg-brand text-white shadow-md shadow-brand/30"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               Scheduled ({schedules.length})
             </button>
             <button
               onClick={() => setActiveTab("results")}
-              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${
-                activeTab === "results"
+              className={`px-4 py-2 text-xs font-bold rounded-lg transition-all ${activeTab === "results"
                   ? "bg-brand text-white shadow-md shadow-brand/30"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               Interview Results ({results.length})
             </button>
@@ -259,7 +256,7 @@ export default function WhatsAppGateway() {
                   name="job_role"
                   value={form.job_role}
                   onChange={handleFormChange}
-                  placeholder="Software Engineer"
+                  placeholder="No Need To Call"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-brand"
                 />
               </div>
@@ -460,11 +457,10 @@ export default function WhatsAppGateway() {
                         <td className="px-4 py-3 text-xs">{row.test_type_name || (row.test_type === 1 ? "Technical" : "One-to-One")}</td>
                         <td className="px-4 py-3">
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold border ${
-                              (row.result || "").toLowerCase() === "pass"
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold border ${(row.result || "").toLowerCase() === "pass"
                                 ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
                                 : "bg-rose-500/10 text-rose-400 border-rose-500/20"
-                            }`}
+                              }`}
                           >
                             {row.result || "N/A"}
                           </span>

@@ -8,6 +8,8 @@ import { downloadCsv } from '../utils/csv';
 import { getUserDashboard } from '../utils/api';
 import { getUserId, getUserRole } from '../utils/session';
 import ClaimCell from '../components/ClaimCell';
+import ApiStatusIcon from '../components/ApiStatusIcon';
+import RetryCta from '../components/RetryCta';
 import { DownloadCvButton } from '../components/ScreeningInfo';
 import ClaimTransferModal from '../components/ClaimTransferModal';
 import { CLAIMED_EVENT, CLAIMS_TRANSFERRED_EVENT, claimedBySomeoneElse } from '../utils/claims';
@@ -77,6 +79,18 @@ export default function Dashboard() {
       ...prev,
       recent_candidates: (prev.recent_candidates || []).map(row =>
         row.job_candidate_id === jobCandidateId ? withSavedUpdate(row, update) : row
+      ),
+    });
+  };
+
+  // Show the outcome of a retried interview-link message without waiting for the next refresh
+  const handleCtaRetried = (result) => {
+    setDashboardData(prev => prev && {
+      ...prev,
+      recent_candidates: (prev.recent_candidates || []).map(row =>
+        row.job_candidate_id === result.job_candidate_id
+          ? { ...row, status: result.status, cta_result: result.cta_result }
+          : row
       ),
     });
   };
@@ -258,11 +272,11 @@ export default function Dashboard() {
   -H "Content-Type: application/json" \\
   -d '[
     {
-      "user_name": "Rahul Sharma",
-      "email": "rahul@example.com",
-      "phone_no": "917439717970",
-      "current_company": "Acme Corp",
-      "job_role": "Software Engineer",
+      "user_name": "Test Candidate",
+      "email": "test@example.com",
+      "phone_no": "919999999999",
+      "current_company": "MCKVIE",
+      "job_role": "No Need To Call",
       "experience": 5,
       "requisition_id": "506",
       "automate": "yes"
@@ -751,21 +765,21 @@ export default function Dashboard() {
                     </span>
                   </button>
                   {reqOpen && (
-                  <div className="mt-3 inline-flex rounded-lg bg-slate-900/80 p-1 ring-1 ring-slate-700/70">
-                    {[
-                      { key: 'all', label: 'All', count: requisitionOverview.list.length },
-                      { key: 'needs', label: 'Needs Claiming', count: requisitionsNeedingClaim.length },
-                    ].map(tab => (
-                      <button
-                        key={tab.key}
-                        type="button"
-                        onClick={() => setReqTab(tab.key)}
-                        className={`rounded-md px-3 py-1 text-xs font-semibold transition-all ${reqTab === tab.key ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}
-                      >
-                        {tab.label} ({tab.count})
-                      </button>
-                    ))}
-                  </div>
+                    <div className="mt-3 inline-flex rounded-lg bg-slate-900/80 p-1 ring-1 ring-slate-700/70">
+                      {[
+                        { key: 'all', label: 'All', count: requisitionOverview.list.length },
+                        { key: 'needs', label: 'Needs Claiming', count: requisitionsNeedingClaim.length },
+                      ].map(tab => (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => setReqTab(tab.key)}
+                          className={`rounded-md px-3 py-1 text-xs font-semibold transition-all ${reqTab === tab.key ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}
+                        >
+                          {tab.label} ({tab.count})
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
                 <div className="grid grid-cols-3 gap-2.5">
@@ -806,63 +820,63 @@ export default function Dashboard() {
               </div>
 
               {reqOpen && (
-              <div id="requisition-cards" className="animate-slide-up">
-              {shownRequisitions.length > 0 ? (
-                <>
-                  <div className="mt-4 flex items-center gap-4 text-[11px] text-slate-400">
-                    <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-3 rounded-full bg-amber-400"></span>Claimed</span>
-                    <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-3 rounded-full bg-emerald-400"></span>Waiting to be claimed</span>
-                    <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-3 rounded-full bg-slate-700"></span>Other candidates</span>
-                    <span className="ml-auto hidden text-slate-500 sm:inline">Click a requisition to see its candidates</span>
-                  </div>
-                  <div className="mt-3 grid max-h-[340px] grid-cols-2 gap-2.5 overflow-y-auto p-0.5 pr-1.5 custom-scrollbar sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-                    {shownRequisitions.map(req => {
-                      const selected = candidateQuery === req.id.toLowerCase();
-                      const share = (n) => `${req.total > 0 ? (n / req.total) * 100 : 0}%`;
-                      return (
-                        <button
-                          key={req.id}
-                          type="button"
-                          onClick={() => showRequisition(req.id)}
-                          aria-pressed={selected}
-                          title={`${req.total} candidates · ${req.claimed} claimed · ${req.waiting} waiting to be claimed`}
-                          className={`group relative flex flex-col rounded-xl p-3 text-left ring-1 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/80 ${selected
-                            ? 'bg-brand/15 ring-brand/70 shadow-[0_0_18px_rgba(59,130,246,0.25)]'
-                            : req.waiting > 0
-                              ? 'bg-slate-900/70 ring-emerald-500/40 shadow-[0_0_14px_rgba(16,185,129,0.12)] hover:ring-emerald-400/70'
-                              : 'bg-slate-900/70 ring-slate-700/70 hover:ring-brand/50'}`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="truncate font-display text-base font-bold text-white group-hover:text-brand-soft transition-colors">{req.id}</span>
-                            {req.waiting > 0 && (
-                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-500/30">
-                                <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                                {req.waiting} waiting
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-slate-400">{req.total} candidate{req.total === 1 ? '' : 's'}</p>
-                          <div className="mt-2.5 flex h-1.5 w-full overflow-hidden rounded-full bg-slate-700/70" aria-hidden="true">
-                            <div className="h-full bg-amber-400" style={{ width: share(req.claimed) }}></div>
-                            <div className="h-full bg-emerald-400" style={{ width: share(req.waiting) }}></div>
-                          </div>
-                          <p className="mt-1.5 text-[11px]">
-                            {req.claimed > 0
-                              ? <><span className="font-semibold text-amber-300">{req.claimed} claimed</span><span className="text-slate-500"> · {Math.round((req.claimed / req.total) * 100)}%</span></>
-                              : <span className="text-slate-500">Unclaimed</span>}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : (
-                <p className="mt-4 text-sm text-slate-500">{reqTab === 'needs' ? 'No requisition has candidates waiting to be claimed.' : 'No requisition IDs yet.'}</p>
-              )}
-              {requisitionOverview.withoutId > 0 && (
-                <p className="mt-3 text-xs text-slate-500">{requisitionOverview.withoutId} candidate{requisitionOverview.withoutId === 1 ? '' : 's'} without a requisition ID.</p>
-              )}
-              </div>
+                <div id="requisition-cards" className="animate-slide-up">
+                  {shownRequisitions.length > 0 ? (
+                    <>
+                      <div className="mt-4 flex items-center gap-4 text-[11px] text-slate-400">
+                        <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-3 rounded-full bg-amber-400"></span>Claimed</span>
+                        <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-3 rounded-full bg-emerald-400"></span>Waiting to be claimed</span>
+                        <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-3 rounded-full bg-slate-700"></span>Other candidates</span>
+                        <span className="ml-auto hidden text-slate-500 sm:inline">Click a requisition to see its candidates</span>
+                      </div>
+                      <div className="mt-3 grid max-h-[340px] grid-cols-2 gap-2.5 overflow-y-auto p-0.5 pr-1.5 custom-scrollbar sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+                        {shownRequisitions.map(req => {
+                          const selected = candidateQuery === req.id.toLowerCase();
+                          const share = (n) => `${req.total > 0 ? (n / req.total) * 100 : 0}%`;
+                          return (
+                            <button
+                              key={req.id}
+                              type="button"
+                              onClick={() => showRequisition(req.id)}
+                              aria-pressed={selected}
+                              title={`${req.total} candidates · ${req.claimed} claimed · ${req.waiting} waiting to be claimed`}
+                              className={`group relative flex flex-col rounded-xl p-3 text-left ring-1 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/80 ${selected
+                                ? 'bg-brand/15 ring-brand/70 shadow-[0_0_18px_rgba(59,130,246,0.25)]'
+                                : req.waiting > 0
+                                  ? 'bg-slate-900/70 ring-emerald-500/40 shadow-[0_0_14px_rgba(16,185,129,0.12)] hover:ring-emerald-400/70'
+                                  : 'bg-slate-900/70 ring-slate-700/70 hover:ring-brand/50'}`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="truncate font-display text-base font-bold text-white group-hover:text-brand-soft transition-colors">{req.id}</span>
+                                {req.waiting > 0 && (
+                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-500/30">
+                                    <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                                    {req.waiting} waiting
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-slate-400">{req.total} candidate{req.total === 1 ? '' : 's'}</p>
+                              <div className="mt-2.5 flex h-1.5 w-full overflow-hidden rounded-full bg-slate-700/70" aria-hidden="true">
+                                <div className="h-full bg-amber-400" style={{ width: share(req.claimed) }}></div>
+                                <div className="h-full bg-emerald-400" style={{ width: share(req.waiting) }}></div>
+                              </div>
+                              <p className="mt-1.5 text-[11px]">
+                                {req.claimed > 0
+                                  ? <><span className="font-semibold text-amber-300">{req.claimed} claimed</span><span className="text-slate-500"> · {Math.round((req.claimed / req.total) * 100)}%</span></>
+                                  : <span className="text-slate-500">Unclaimed</span>}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-4 text-sm text-slate-500">{reqTab === 'needs' ? 'No requisition has candidates waiting to be claimed.' : 'No requisition IDs yet.'}</p>
+                  )}
+                  {requisitionOverview.withoutId > 0 && (
+                    <p className="mt-3 text-xs text-slate-500">{requisitionOverview.withoutId} candidate{requisitionOverview.withoutId === 1 ? '' : 's'} without a requisition ID.</p>
+                  )}
+                </div>
               )}
             </section>
           )}
@@ -1060,142 +1074,154 @@ export default function Dashboard() {
                     </tr>
                   ) : pageRows.length > 0 ? pageRows.map((cand, index) => (
                     <Fragment key={cand.job_candidate_id || cand.id}>
-                    {/* Heading row where each group starts (recruiters only, and only when there is more than one group) */}
-                    {!adminView && visibleGroupCounts.filter(Boolean).length > 1
-                      && (index === 0 || claimGroup(pageRows[index - 1]) !== claimGroup(cand)) && (
-                      <tr className="border-b border-slate-800 bg-slate-900/60">
-                        <td colSpan={tableColumns} className="px-5 py-2">
-                          <span className={`text-[11px] font-bold uppercase tracking-wider ${CLAIM_GROUP_TONES[claimGroup(cand)]}`}>
-                            {CLAIM_GROUP_TITLES[claimGroup(cand)]} ({visibleGroupCounts[claimGroup(cand)]})
-                          </span>
-                        </td>
-                      </tr>
-                    )}
-                    <tr id={`row-${cand.job_candidate_id}`} className={`table-row-hover border-b border-slate-800 align-middle group ${exportMode && selectedIds.has(rowId(cand)) ? 'bg-emerald-500/5' : ''} ${isHighlighted(cand) ? 'animate-row-flash shadow-[inset_3px_0_0_0_rgb(52,211,153)]' : ''}`}>
-                      {exportMode && (
-                        <td className="py-4 pl-5">
-                          <input
-                            type="checkbox"
-                            aria-label={`Select ${cand.name}`}
-                            checked={selectedIds.has(rowId(cand))}
-                            onChange={() => toggleRows([cand], !selectedIds.has(rowId(cand)))}
-                            className="size-4 accent-emerald-500 cursor-pointer"
-                          />
-                        </td>
-                      )}
-                      <td className="py-4 pl-5 pr-3 text-sm font-medium text-slate-200 whitespace-nowrap">
-                        {cand.requisition_id ? cand.requisition_id : '—'}
-                      </td>
-                      <td className="py-4 pr-4 max-w-[200px]">
-                        <p className="font-semibold text-white break-words group-hover:text-brand transition-colors">{cand.name}</p>
-                        <p className="mt-0.5 text-xs text-slate-500">{formatPhone(cand.phone)}</p>
-                        {cand.email && <p className="mt-0.5 text-xs text-slate-500 break-all">{cand.email}</p>}
-                      </td>
-                      <td className="py-4 pr-4 max-w-[190px] text-slate-200 break-words">
-                        {cand.role}
-                      </td>
-                      <td className="py-4 pr-4 whitespace-nowrap">
-                        {cand.outreach_sent_at ? (
-                          <>
-                            <p className="text-sm font-medium text-slate-200">{formatOutreachDay(cand.outreach_sent_at)}</p>
-                            <p className="mt-0.5 text-xs text-slate-500">{formatOutreachTime(cand.outreach_sent_at)}</p>
-                          </>
-                        ) : (
-                          <span className="text-slate-500">—</span>
+                      {/* Heading row where each group starts (recruiters only, and only when there is more than one group) */}
+                      {!adminView && visibleGroupCounts.filter(Boolean).length > 1
+                        && (index === 0 || claimGroup(pageRows[index - 1]) !== claimGroup(cand)) && (
+                          <tr className="border-b border-slate-800 bg-slate-900/60">
+                            <td colSpan={tableColumns} className="px-5 py-2">
+                              <span className={`text-[11px] font-bold uppercase tracking-wider ${CLAIM_GROUP_TONES[claimGroup(cand)]}`}>
+                                {CLAIM_GROUP_TITLES[claimGroup(cand)]} ({visibleGroupCounts[claimGroup(cand)]})
+                              </span>
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                      <td className="py-4 pr-4">
-                        {getDeliveryBadge(cand.delivery_status)}
-                        {/* Attempt history only adds something when there was more than one try */}
-                        {cand.outreach_attempts?.length > 1 && (
-                          <ul className="mt-1.5 space-y-0.5">
-                            {cand.outreach_attempts.map((status, i) => (
-                              <li key={`${status}-${i}`} className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                                <span className={`size-1.5 rounded-full ${attemptDot(status)}`}></span>
-                                {status}
-                              </li>
-                            ))}
-                          </ul>
+                      <tr id={`row-${cand.job_candidate_id}`} className={`table-row-hover border-b border-slate-800 align-middle group ${exportMode && selectedIds.has(rowId(cand)) ? 'bg-emerald-500/5' : ''} ${isHighlighted(cand) ? 'animate-row-flash shadow-[inset_3px_0_0_0_rgb(52,211,153)]' : ''}`}>
+                        {exportMode && (
+                          <td className="py-4 pl-5">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${cand.name}`}
+                              checked={selectedIds.has(rowId(cand))}
+                              onChange={() => toggleRows([cand], !selectedIds.has(rowId(cand)))}
+                              className="size-4 accent-emerald-500 cursor-pointer"
+                            />
+                          </td>
                         )}
-                      </td>
-                      <td className="py-4 pr-4">
-                        {getStatusBadge(cand.status, cand.delivery_status)}
-                      </td>
-                      <td className="py-4 pr-4">
-                        <ClaimCell
-                          jobCandidateId={cand.job_candidate_id}
-                          claim={cand.claim}
-                          claimable={cand.claimable}
-                          canClaim={!adminView}
-                        />
-                      </td>
-                      <td className="py-4 pr-4 text-xs">
-                        {cand.interview_scheduled_at ? (
-                          <div>
-                            <p className="text-sm font-semibold text-white whitespace-nowrap">{formatScheduledDate(cand.interview_scheduled_at)}</p>
-                            {cand.interview_link && (
-                              <a
-                                href={cand.interview_link}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="mt-0.5 inline-block text-xs text-brand hover:underline"
-                              >
-                                Join Meeting →
-                              </a>
+                        <td className="py-4 pl-5 pr-3 text-sm font-medium text-slate-200 whitespace-nowrap">
+                          {cand.requisition_id ? cand.requisition_id : '—'}
+                        </td>
+                        <td className="py-4 pr-4 max-w-[200px]">
+                          <p className="font-semibold text-white break-words group-hover:text-brand transition-colors">{cand.name}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">{formatPhone(cand.phone)}</p>
+                          {cand.email && <p className="mt-0.5 text-xs text-slate-500 break-all">{cand.email}</p>}
+                        </td>
+                        <td className="py-4 pr-4 max-w-[190px] text-slate-200 break-words">
+                          {cand.role}
+                        </td>
+                        <td className="py-4 pr-4 whitespace-nowrap">
+                          {cand.outreach_sent_at ? (
+                            <>
+                              <p className="text-sm font-medium text-slate-200">{formatOutreachDay(cand.outreach_sent_at)}</p>
+                              <p className="mt-0.5 text-xs text-slate-500">{formatOutreachTime(cand.outreach_sent_at)}</p>
+                            </>
+                          ) : (
+                            <span className="text-slate-500">—</span>
+                          )}
+                        </td>
+                        <td className="py-4 pr-4">
+                          {getDeliveryBadge(cand.delivery_status)}
+                          {/* Attempt history only adds something when there was more than one try */}
+                          {cand.outreach_attempts?.length > 1 && (
+                            <ul className="mt-1.5 space-y-0.5">
+                              {cand.outreach_attempts.map((status, i) => (
+                                <li key={`${status}-${i}`} className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                                  <span className={`size-1.5 rounded-full ${attemptDot(status)}`}></span>
+                                  {status}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </td>
+                        <td className="py-4 pr-4">
+                          <div className="flex items-center gap-1.5 whitespace-nowrap">
+                            {getStatusBadge(cand.status, cand.delivery_status)}
+                            {responseLabel(cand.status, cand.delivery_status) === 'Interested' && (
+                              <ApiStatusIcon
+                                type="cta"
+                                data={cand.cta_result}
+                                retry={<RetryCta candidate={cand} onRetried={handleCtaRetried} />}
+                              />
+                            )}
+                            {responseLabel(cand.status, cand.delivery_status) === 'Scheduled' && (
+                              <ApiStatusIcon type="gateway" data={cand.gateway_result} />
                             )}
                           </div>
-                        ) : responseLabel(cand.status, cand.delivery_status) === 'Interested' ? (
-                          <div>
-                            <p className="text-slate-400">Slot not booked yet</p>
-                            <span
-                              className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
-                              title="Daily WhatsApp reminders sent asking the candidate to pick an interview slot"
-                            >
-                              <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2 2 0 002-2h-4a2 2 0 002 2zm6-6V11a6 6 0 00-5-5.92V4a1 1 0 10-2 0v1.08A6 6 0 006 11v5l-2 2v1h16v-1l-2-2z" /></svg>
-                              Reminder: {cand.schedule_reminder_count ?? 0}/{cand.schedule_reminder_limit ?? 7}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-500">—</span>
-                        )}
-                      </td>
-                      <td className="py-4 pr-4 align-top">
-                        {adminView ? (
-                          <div className="min-w-[200px]">
-                            <RecruiterUpdateText update={cand.recruiter_update} history={cand.recruiter_update_history} />
-                          </div>
-                        ) : (
-                          <RecruiterUpdateCell
+                        </td>
+                        <td className="py-4 pr-4">
+                          <ClaimCell
                             jobCandidateId={cand.job_candidate_id}
-                            update={cand.recruiter_update}
-                            history={cand.recruiter_update_history}
-                            onSaved={handleUpdateSaved}
+                            claim={cand.claim}
+                            claimable={cand.claimable}
+                            canClaim={!adminView}
                           />
-                        )}
-                      </td>
-                      <td className="py-4 pr-5 text-right">
-                        <div className="flex flex-col items-end gap-1.5">
-                        {cand.status === 'INTERVIEW_SCHEDULED' ? (
-                          <button
-                            type="button"
-                            onClick={() => navigate('/candidates')}
-                            className="whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:border-slate-600 hover:bg-slate-800 transition-all"
-                          >
-                            View in Candidates
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/outreach?candidateId=${cand.id}&jobCandidateId=${cand.job_candidate_id || ''}&name=${encodeURIComponent(cand.name || '')}&phone=${cand.phone || ''}`)}
-                            className="whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:border-slate-600 hover:bg-slate-800 transition-all"
-                          >
-                            View Response
-                          </button>
-                        )}
-                        {cand.cv_link && <DownloadCvButton jobCandidateId={cand.job_candidate_id} />}
-                        </div>
-                      </td>
-                    </tr>
+                        </td>
+                        <td className="py-4 pr-4 text-xs">
+                          {cand.interview_scheduled_at ? (
+                            <div>
+                              <p className="text-sm font-semibold text-white whitespace-nowrap">{formatScheduledDate(cand.interview_scheduled_at)}</p>
+                              {cand.interview_link && (
+                                <a
+                                  href={cand.interview_link}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-0.5 inline-block text-xs text-brand hover:underline"
+                                >
+                                  Join Meeting →
+                                </a>
+                              )}
+                            </div>
+                          ) : responseLabel(cand.status, cand.delivery_status) === 'Interested' ? (
+                            <div>
+                              <p className="text-slate-400">Slot not booked yet</p>
+                              <span
+                                className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
+                                title="Daily WhatsApp reminders sent asking the candidate to pick an interview slot"
+                              >
+                                <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2 2 0 002-2h-4a2 2 0 002 2zm6-6V11a6 6 0 00-5-5.92V4a1 1 0 10-2 0v1.08A6 6 0 006 11v5l-2 2v1h16v-1l-2-2z" /></svg>
+                                Reminder: {cand.schedule_reminder_count ?? 0}/{cand.schedule_reminder_limit ?? 7}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-500">—</span>
+                          )}
+                        </td>
+                        <td className="py-4 pr-4 align-top">
+                          {adminView ? (
+                            <div className="min-w-[200px]">
+                              <RecruiterUpdateText update={cand.recruiter_update} history={cand.recruiter_update_history} />
+                            </div>
+                          ) : (
+                            <RecruiterUpdateCell
+                              jobCandidateId={cand.job_candidate_id}
+                              update={cand.recruiter_update}
+                              history={cand.recruiter_update_history}
+                              onSaved={handleUpdateSaved}
+                            />
+                          )}
+                        </td>
+                        <td className="py-4 pr-5 text-right">
+                          <div className="flex flex-col items-end gap-1.5">
+                            {cand.status === 'INTERVIEW_SCHEDULED' ? (
+                              <button
+                                type="button"
+                                onClick={() => navigate('/candidates')}
+                                className="whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:border-slate-600 hover:bg-slate-800 transition-all"
+                              >
+                                View in Candidates
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/outreach?candidateId=${cand.id}&jobCandidateId=${cand.job_candidate_id || ''}&name=${encodeURIComponent(cand.name || '')}&phone=${cand.phone || ''}`)}
+                                className="whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:border-slate-600 hover:bg-slate-800 transition-all"
+                              >
+                                View Response
+                              </button>
+                            )}
+                            {cand.cv_link && <DownloadCvButton jobCandidateId={cand.job_candidate_id} />}
+                          </div>
+                        </td>
+                      </tr>
                     </Fragment>
                   )) : candidateQuery || statusFilter !== 'all' ? (
                     <tr>
@@ -1321,9 +1347,9 @@ export default function Dashboard() {
                 <div className="mt-1 relative bg-slate-950 rounded-xl p-4 font-mono text-xs text-slate-300 border border-slate-800 overflow-x-auto">
                   <pre>{`[
   {
-    "name": "Rahul Sharma",
-    "role": "Software Engineer",
-    "no": "917439717970"
+    "name": "Test Candidate",
+    "role": "No Need To Call",
+    "no": "919999999999"
   }
 ]`}</pre>
                 </div>

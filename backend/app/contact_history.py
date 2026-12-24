@@ -260,6 +260,14 @@ def reset_phones_contact_history(
                 JobCandidate.reminder_1h_sent: False,
                 JobCandidate.schedule_reminder_count: 0,
                 JobCandidate.last_schedule_reminder_at: None,
+                JobCandidate.cta_status: None,
+                JobCandidate.cta_http_status: None,
+                JobCandidate.cta_error: None,
+                JobCandidate.cta_attempted_at: None,
+                JobCandidate.add_candidate_status: None,
+                JobCandidate.add_candidate_http_status: None,
+                JobCandidate.add_candidate_error: None,
+                JobCandidate.add_candidate_attempted_at: None,
                 JobCandidate.interview_scheduled_at: None,
                 JobCandidate.reschedule_token: None,
             }, synchronize_session=False)
@@ -353,6 +361,14 @@ def reset_phones_contact_history(
                         jc.reminder_1h_sent = False
                         jc.schedule_reminder_count = 0
                         jc.last_schedule_reminder_at = None
+                        jc.cta_status = None
+                        jc.cta_http_status = None
+                        jc.cta_error = None
+                        jc.cta_attempted_at = None
+                        jc.add_candidate_status = None
+                        jc.add_candidate_http_status = None
+                        jc.add_candidate_error = None
+                        jc.add_candidate_attempted_at = None
                         jc.interview_scheduled_at = None
                         jc.reschedule_token = None
 

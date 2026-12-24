@@ -24,7 +24,7 @@ def clear_candidate_outreach_history(target_phones: list[str] = None, clear_all:
     """
     Clears contact history & resets recruitment status.
     
-    :param target_phones: List of phone numbers to reset (e.g. ["917439717970", "9876543210"])
+    :param target_phones: List of phone numbers to reset (e.g. ["919999999999", "9876543210"])
     :param clear_all: If True, resets ALL contacted candidates across the database.
     """
     db = SessionLocal()

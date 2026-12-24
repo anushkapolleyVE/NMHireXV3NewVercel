@@ -95,8 +95,8 @@
   }
 
   .table-row-hover:hover {
+    /* No scaling: a wider row adds a scrollbar to the table and makes the page jump */
     background-color: rgba(30, 41, 59, 0.8);
-    transform: scale(1.005);
     border-radius: 8px;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
     border-color: rgba(255, 255, 255, 0.1);
