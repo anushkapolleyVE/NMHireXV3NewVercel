@@ -12,6 +12,10 @@ import { DownloadCvButton } from '../components/ScreeningInfo';
 import ClaimTransferModal from '../components/ClaimTransferModal';
 import { CLAIMED_EVENT, CLAIMS_TRANSFERRED_EVENT, claimedBySomeoneElse } from '../utils/claims';
 
+// outreach_sent_at is IST wall-clock time from the server, e.g. "2026-12-24T14:05:00"
+const formatOutreachDay = (iso) => new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+const formatOutreachTime = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+
 const REFRESH_INTERVAL_MS = 30000;
 // Candidates per table page
 const PAGE_SIZE = 25;
@@ -65,7 +69,7 @@ export default function Dashboard() {
     setHandledFocus(null);
   }
   // Admins see who wrote an update inside the Recruiter Update cell, so both views have 9 columns
-  const tableColumns = 9 + (exportMode ? 1 : 0);
+  const tableColumns = 10 + (exportMode ? 1 : 0);
 
   // Show a just-saved recruiter update straight away, without waiting for the next refresh
   const handleUpdateSaved = (jobCandidateId, update) => {
@@ -424,6 +428,7 @@ export default function Dashboard() {
       { header: 'Role', value: c => c.role },
       // Indian numbers are stored as 91 + 10 digits; the export shows only the 10-digit number
       { header: 'WhatsApp', value: c => (/^91\d{10}$/.test(c.phone || '') ? c.phone.slice(2) : c.phone), asText: true },
+      { header: 'Outreach Date', value: c => (c.outreach_sent_at ? `${formatOutreachDay(c.outreach_sent_at)}, ${formatOutreachTime(c.outreach_sent_at)}` : '') },
       { header: 'Delivery', value: c => deliveryLabel(c.delivery_status) },
       { header: 'Attempts', value: c => attemptsLabel(c.outreach_attempts) },
       { header: 'Response Status', value: c => responseLabel(c.status, c.delivery_status) },
@@ -1035,6 +1040,7 @@ export default function Dashboard() {
                     <th className="py-3 pl-5 pr-3 border-y border-slate-800">Req ID</th>
                     <th className="py-3 pr-4 border-y border-slate-800">Candidate &amp; Phone</th>
                     <th className="py-3 pr-4 border-y border-slate-800">Role</th>
+                    <th className="py-3 pr-4 border-y border-slate-800 whitespace-nowrap">Outreach Date</th>
                     <th className="py-3 pr-4 border-y border-slate-800">Delivery Status</th>
                     <th className="py-3 pr-4 border-y border-slate-800">Response Status</th>
                     <th className="py-3 pr-4 border-y border-slate-800">Claimed By</th>
@@ -1087,6 +1093,16 @@ export default function Dashboard() {
                       </td>
                       <td className="py-4 pr-4 max-w-[190px] text-slate-200 break-words">
                         {cand.role}
+                      </td>
+                      <td className="py-4 pr-4 whitespace-nowrap">
+                        {cand.outreach_sent_at ? (
+                          <>
+                            <p className="text-sm font-medium text-slate-200">{formatOutreachDay(cand.outreach_sent_at)}</p>
+                            <p className="mt-0.5 text-xs text-slate-500">{formatOutreachTime(cand.outreach_sent_at)}</p>
+                          </>
+                        ) : (
+                          <span className="text-slate-500">—</span>
+                        )}
                       </td>
                       <td className="py-4 pr-4">
                         {getDeliveryBadge(cand.delivery_status)}

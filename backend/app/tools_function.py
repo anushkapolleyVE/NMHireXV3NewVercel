@@ -231,6 +231,24 @@ def _outreach_attempts(db: Session, job_candidate_ids: list[UUID]) -> dict[UUID,
     return attempts
 
 
+def _last_outreach_dates(db: Session, job_candidate_ids: list[UUID]) -> dict[UUID, datetime]:
+    """When the latest outreach message went out for each candidate-job record (IST)."""
+    if not job_candidate_ids:
+        return {}
+    rows = db.execute(
+        select(
+            CandidateContact.job_candidate_id,
+            func.max(func.coalesce(CandidateContact.sent_at, CandidateContact.created_at)),
+        )
+        .where(
+            CandidateContact.job_candidate_id.in_(job_candidate_ids),
+            _outreach_contact_filter(),
+        )
+        .group_by(CandidateContact.job_candidate_id)
+    )
+    return {jc_id: sent for jc_id, sent in rows if sent}
+
+
 def _template_delivery_status(attempts: list[str], recruitment_status: str | None) -> str:
     if attempts:
         return attempts[-1]
@@ -716,6 +734,7 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
     all_jc = db.execute(q.order_by(JobCandidate.updated_at.desc(), JobCandidate.id)).all()
     attempts_by_candidate = _outreach_attempts(db, [jc.id for jc, _, _ in all_jc])
     recruiter_update_histories = _recruiter_update_histories(db, [jc.id for jc, _, _ in all_jc])
+    outreach_dates = _last_outreach_dates(db, [jc.id for jc, _, _ in all_jc])
     claims = _claims_for(db, [jc.id for jc, _, _ in all_jc])
 
     # Imported jobs can share the same requisition ID. Keep the row with outreach
@@ -809,6 +828,11 @@ def get_user_dashboard(db: Session, user_id: UUID) -> dict:
             "status": display_status,
             "delivery_status": delivery_status,
             "outreach_attempts": attempts,
+            "outreach_sent_at": (
+                _to_naive_ist(outreach_dates[jc.id]).strftime("%Y-%m-%dT%H:%M:%S")
+                if jc.id in outreach_dates
+                else None
+            ),
             "interview_scheduled_at": scheduled_str,
             "interview_link": jc.interview_link,
             "cv_link": jc.cv_link,

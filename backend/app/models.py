@@ -150,7 +150,7 @@ class Job(Base):
 # ============================================================
 class Candidate(Base):
     """Represents a candidate's master profile record.
-
+ 
     Contains personal contact details, total experience, current employer, and resume text.
     """
     __tablename__ = "candidates"
